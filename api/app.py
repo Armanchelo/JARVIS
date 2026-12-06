@@ -326,10 +326,11 @@ def _servicio(nombre: str, usuario: bool) -> bool:
 
 
 def _sistema() -> dict:
-    mem = _meminfo()
+    # Fuera de Linux (computadora de desarrollo) /proc no existe: valores en 0.
+    mem = {"MemTotal": 0, "MemAvailable": 0, "SwapTotal": 0, "SwapFree": 0} | _meminfo()
     zram = _leer("/sys/block/zram0/mm_stat").split()
     disco = shutil.disk_usage("/")
-    carga = _leer("/proc/loadavg").split()
+    carga = _leer("/proc/loadavg", "0 0 0").split()
     bat = "/sys/class/power_supply/BAT0"
     conservacion = next(Path("/sys/bus/platform/drivers/ideapad_acpi").glob("*/conservation_mode"), None)
     return {

@@ -42,7 +42,15 @@ Ubuntu activa automáticamente un servicio `caddy` del sistema que ocupa el puer
 brew install git gh python caddy
 ```
 
-**Windows:** usa WSL (Ubuntu) y sigue los pasos de Ubuntu. El `Caddyfile` usa rutas tipo `$HOME/Projects/...`, así que en Windows nativo no funciona sin cambios.
+**Windows** (nativo, sin WSL; ya probado así)
+```powershell
+winget install --id CaddyServer.Caddy -e
+winget install --id GitHub.cli -e
+winget install --id Python.Python.3.14 -e   # solo si no hay Python 3.11+ (revisa con: py -0)
+```
+- Windows no tiene `sudo`, y nada de esto lo necesita.
+- winget agrega `caddy` al PATH, pero las terminales que ya estaban abiertas no lo ven. Hay que abrir una terminal nueva o reiniciar VS Code. Mientras tanto, se puede usar la ruta completa: `$env:LOCALAPPDATA\Microsoft\WinGet\Packages\CaddyServer.Caddy_Microsoft.Winget.Source_8wekyb3d8bbwe\caddy.exe`.
+- **No toques** la energía, la suspensión ni otras configuraciones de Windows. Esa computadora no es el servidor.
 
 ## 2. Clonar los proyectos
 
@@ -57,12 +65,21 @@ gh repo clone TheCodingStudent/SHParro
 
 Sin SHParro, todo funciona excepto `/shparro/` y el monitor izquierdo de la vista de herramientas.
 
+**Windows:** la carpeta no tiene que estar en `~/Projects`. Basta con que JARVIS y SHParro estén juntos dentro de una carpeta llamada `Projects`, por ejemplo `C:\python\2026\JARVIS\Projects\{JARVIS,SHParro}`. Al correr Caddy, `HOME` debe apuntar a la carpeta **que contiene** `Projects` (ver el paso 4).
+
 ## 3. Entorno de Python
 
 ```bash
 cd ~/Projects/JARVIS
 python3 -m venv .venv
 .venv/bin/pip install -r api/requirements.txt
+```
+
+**Windows (PowerShell):**
+```powershell
+cd <carpeta>\Projects\JARVIS
+py -m venv .venv
+.venv\Scripts\pip install -r api\requirements.txt
 ```
 
 `api/.env` no está en git. Hoy no hace falta, porque ninguna API externa usa clave. Si algún día hay claves, el dueño las copia a mano desde el servidor. Nunca se suben a git.
@@ -90,7 +107,33 @@ curl 127.0.0.1:8080/api/salud
 
 - Los cambios en `public/` se ven al recargar el navegador. Si no aparecen, usa Ctrl+Shift+R.
 - Los cambios al `Caddyfile` requieren reiniciar Caddy (Ctrl+C y volver a correrlo).
-- La vista del servidor (`/api/sistema`) lee datos de Linux (`/proc`, `/sys`, `iw`). En otra máquina algunos valores saldrán vacíos o distintos. Es normal.
+- La vista del servidor (`/api/sistema`) lee datos de Linux (`/proc`, `/sys`, `iw`). En otra máquina algunos valores saldrán vacíos o distintos. Es normal. En Windows, la memoria, la carga y la batería salen en 0, y la memoria puede mostrar "NaN%".
+
+### Correr JARVIS en Windows
+
+Cada comando va en **su propia terminal** de PowerShell. Uvicorn y Caddy se quedan corriendo y ocupan la terminal, así que si pegas los dos bloques juntos, Caddy nunca arranca.
+
+```powershell
+# Terminal 1: backend
+cd <carpeta>\Projects\JARVIS\api
+..\.venv\Scripts\uvicorn app:app --host 127.0.0.1 --port 8000 --reload
+
+# Terminal 2 (otra terminal): servidor web. HOME = la carpeta que contiene Projects
+cd <carpeta>\Projects\JARVIS
+$env:HOME = 'C:/python/2026/JARVIS'; caddy run --config Caddyfile --adapter caddyfile
+```
+
+Así el `Caddyfile` funciona sin cambios. Escribe `HOME` con diagonales normales (`/`).
+
+**Notas para Claude en Windows:**
+- Si el dueño va a correr los servidores en sus terminales, **no dejes otra copia corriendo en segundo plano**. Windows permite que dos procesos escuchen en el mismo puerto, y las peticiones pueden llegar a la copia vieja. Parecerá que `--reload` no aplica los cambios. Para ver quién ocupa los puertos:
+  `Get-NetTCPConnection -LocalPort 8000,8080 -State Listen | Select LocalPort, OwningProcess`
+- Si un cambio en `api/app.py` no aparece, detén uvicorn (Ctrl+C) y vuelve a correrlo.
+- Usa `curl.exe` (no `curl`, que en PowerShell es otro comando) o Git Bash para probar: `curl.exe 127.0.0.1:8080/api/salud`.
+
+### Probar desde el iPhone
+
+El link de Tailscale (https://jarvis.taile903b4.ts.net/) siempre abre el **servidor**, no la computadora de desarrollo. Para ver ahí un cambio, hay que subirlo y actualizar el servidor (paso 5). En la computadora de desarrollo no se instala ni se publica nada con Tailscale, salvo que el dueño lo pida.
 
 ## 5. Subir cambios y actualizar el servidor
 
@@ -111,9 +154,10 @@ Para SHParro es lo mismo: `git pull` en `~/Projects/SHParro` del servidor.
 
 ## Checklist para Claude
 
-- [ ] Programas instalados: git, gh, Python 3.11+, Caddy.
-- [ ] `gh auth login` hecho; JARVIS y SHParro clonados en `~/Projects/`.
+- [ ] Programas instalados: git, gh, Python 3.11+, Caddy. En Windows, con winget y sin WSL.
+- [ ] `gh auth login` hecho. JARVIS y SHParro clonados en `~/Projects/` (en Windows, juntos dentro de una carpeta `Projects`).
 - [ ] `.venv` creado y dependencias instaladas.
-- [ ] Backend y Caddy corriendo; `curl 127.0.0.1:8080/api/salud` responde.
+- [ ] Backend y Caddy corriendo, cada uno en su terminal (en Windows con `$env:HOME`). `curl 127.0.0.1:8080/api/salud` responde.
+- [ ] Solo hay una copia de cada servidor escuchando en 8000 y 8080.
 - [ ] La portada abre en http://127.0.0.1:8080/ (y `/shparro/` si se clonó).
 - [ ] No se tocó nada exclusivo del servidor (systemd, tailscale serve, suspensión).

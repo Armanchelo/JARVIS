@@ -2,7 +2,7 @@
 
 JARVIS es esta laptop convertida en servidor personal. Aloja herramientas web hechas en HTML/JS y un backend en Python para las herramientas que necesitan hacer peticiones a servicios externos. Solo se accede a ella desde los dispositivos del dueño, a través de Tailscale. Nada se expone a internet.
 
-> **¿Estás en otra computadora y no en la laptop `jarvis`?** Sigue `DESARROLLO.md`: ahí se explica cómo correr JARVIS para desarrollo sin tocar la configuración del servidor.
+> **¿Estás en otra computadora y no en la laptop `jarvis`?** Sigue `DESARROLLO.md`: ahí se explica cómo correr JARVIS para desarrollo sin tocar la configuración del servidor. Incluye Windows nativo, sin WSL y sin `sudo`. En una computadora de desarrollo no cambies la energía ni otras configuraciones del sistema operativo.
 
 El dueño habla español: responde en español. No tiene contraseña de sudo disponible para Claude: los comandos que requieran `sudo` se le entregan listos para copiar y él los corre.
 
