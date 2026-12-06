@@ -1,0 +1,454 @@
+"""API de JARVIS.
+
+Backend del servidor casero. Corre detrás de Caddy en 127.0.0.1:8000; todas las
+rutas empiezan con /api/.
+
+- Datos personales (pendientes, notas, recordatorios, libros, ajustes) se guardan
+  en la laptop, en data/jarvis.db (SQLite), para verlos igual desde cualquier
+  dispositivo.
+- /api/sistema lee el estado del equipo directamente de /proc y /sys.
+- /api/info junta clima, tipo de cambio y sismos de servicios externos, con caché.
+- /api/luz guarda el estado de la luz del escritorio (más adelante lo leerá un ESP32).
+
+Las claves de servicios externos van en api/.env (ver .env.example).
+"""
+
+import asyncio
+import os
+import shutil
+import sqlite3
+import subprocess
+import time
+from contextlib import asynccontextmanager, closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+RAIZ = Path(__file__).resolve().parent.parent
+DB_PATH = RAIZ / "data" / "jarvis.db"
+
+# Un cliente compartido: reutiliza conexiones y gasta menos memoria.
+client = httpx.AsyncClient(timeout=15.0, follow_redirects=True,
+                           headers={"User-Agent": "JARVIS-servidor-casero/1.0"})
+
+
+# --------------------------------------------------------------------------- BD
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS pendientes (
+    id INTEGER PRIMARY KEY, texto TEXT NOT NULL, hecho INTEGER NOT NULL DEFAULT 0,
+    creado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS notas (
+    id INTEGER PRIMARY KEY, texto TEXT NOT NULL, color TEXT NOT NULL DEFAULT 'amarillo',
+    creado TEXT NOT NULL DEFAULT (datetime('now')),
+    actualizado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS recordatorios (
+    id INTEGER PRIMARY KEY, texto TEXT NOT NULL, cuando TEXT NOT NULL,
+    hecho INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS libros (
+    id INTEGER PRIMARY KEY, titulo TEXT NOT NULL, autor TEXT NOT NULL DEFAULT '',
+    estado TEXT NOT NULL DEFAULT 'por-leer', notas TEXT NOT NULL DEFAULT '',
+    actualizado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+"""
+
+
+def db() -> sqlite3.Connection:
+    con = sqlite3.connect(DB_PATH)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def filas(sql: str, params: tuple = ()) -> list[dict]:
+    with closing(db()) as con:
+        return [dict(r) for r in con.execute(sql, params)]
+
+
+def ejecutar(sql: str, params: tuple = ()) -> int:
+    """Ejecuta una escritura y devuelve el id insertado o el número de filas afectadas."""
+    with closing(db()) as con, con:
+        cur = con.execute(sql, params)
+        return cur.lastrowid if sql.lstrip().upper().startswith("INSERT") else cur.rowcount
+
+
+def ajuste(clave: str, defecto: str | None = None) -> str | None:
+    r = filas("SELECT valor FROM ajustes WHERE clave = ?", (clave,))
+    return r[0]["valor"] if r else defecto
+
+
+def guardar_ajuste(clave: str, valor: str) -> None:
+    ejecutar("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
+             "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor", (clave, valor))
+
+
+def exigir(cambiadas: int) -> None:
+    if not cambiadas:
+        raise HTTPException(404, "No existe ese elemento")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    DB_PATH.parent.mkdir(exist_ok=True)
+    with closing(db()) as con, con:
+        con.executescript(ESQUEMA)
+    yield
+    await client.aclose()
+
+
+app = FastAPI(title="JARVIS API", docs_url="/api/docs",
+              openapi_url="/api/openapi.json", lifespan=lifespan)
+
+
+@app.get("/api/salud")
+async def salud() -> dict:
+    """Comprueba que la API está viva."""
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------- Pendientes
+
+class Pendiente(BaseModel):
+    texto: str = Field(min_length=1, max_length=500)
+
+
+class PendienteCambio(BaseModel):
+    texto: str | None = Field(None, min_length=1, max_length=500)
+    hecho: bool | None = None
+
+
+@app.get("/api/pendientes")
+def listar_pendientes() -> list[dict]:
+    return filas("SELECT * FROM pendientes ORDER BY hecho, id DESC")
+
+
+@app.post("/api/pendientes", status_code=201)
+def crear_pendiente(p: Pendiente) -> dict:
+    nuevo = ejecutar("INSERT INTO pendientes (texto) VALUES (?)", (p.texto.strip(),))
+    return filas("SELECT * FROM pendientes WHERE id = ?", (nuevo,))[0]
+
+
+@app.patch("/api/pendientes/{id_}")
+def cambiar_pendiente(id_: int, c: PendienteCambio) -> dict:
+    if c.texto is not None:
+        exigir(ejecutar("UPDATE pendientes SET texto = ? WHERE id = ?", (c.texto.strip(), id_)))
+    if c.hecho is not None:
+        exigir(ejecutar("UPDATE pendientes SET hecho = ? WHERE id = ?", (int(c.hecho), id_)))
+    r = filas("SELECT * FROM pendientes WHERE id = ?", (id_,))
+    exigir(len(r))
+    return r[0]
+
+
+@app.delete("/api/pendientes/{id_}", status_code=204)
+def borrar_pendiente(id_: int) -> None:
+    exigir(ejecutar("DELETE FROM pendientes WHERE id = ?", (id_,)))
+
+
+# ------------------------------------------------------------------------ Notas
+
+ColorNota = Literal["amarillo", "rosa", "azul", "verde"]
+
+
+class Nota(BaseModel):
+    texto: str = Field("", max_length=4000)
+    color: ColorNota = "amarillo"
+
+
+@app.get("/api/notas")
+def listar_notas() -> list[dict]:
+    return filas("SELECT * FROM notas ORDER BY actualizado DESC")
+
+
+@app.post("/api/notas", status_code=201)
+def crear_nota(n: Nota) -> dict:
+    nuevo = ejecutar("INSERT INTO notas (texto, color) VALUES (?, ?)", (n.texto.strip(), n.color))
+    return filas("SELECT * FROM notas WHERE id = ?", (nuevo,))[0]
+
+
+@app.put("/api/notas/{id_}")
+def cambiar_nota(id_: int, n: Nota) -> dict:
+    exigir(ejecutar("UPDATE notas SET texto = ?, color = ?, actualizado = datetime('now') "
+                    "WHERE id = ?", (n.texto.strip(), n.color, id_)))
+    return filas("SELECT * FROM notas WHERE id = ?", (id_,))[0]
+
+
+@app.delete("/api/notas/{id_}", status_code=204)
+def borrar_nota(id_: int) -> None:
+    exigir(ejecutar("DELETE FROM notas WHERE id = ?", (id_,)))
+
+
+# ---------------------------------------------------------------- Recordatorios
+
+class Recordatorio(BaseModel):
+    texto: str = Field(min_length=1, max_length=500)
+    cuando: datetime  # fecha y hora local, p. ej. "2026-12-24T19:00"
+
+
+class RecordatorioCambio(BaseModel):
+    hecho: bool
+
+
+@app.get("/api/recordatorios")
+def listar_recordatorios() -> list[dict]:
+    return filas("SELECT * FROM recordatorios ORDER BY hecho, cuando")
+
+
+@app.post("/api/recordatorios", status_code=201)
+def crear_recordatorio(r: Recordatorio) -> dict:
+    cuando = r.cuando.replace(tzinfo=None).isoformat(timespec="minutes")
+    nuevo = ejecutar("INSERT INTO recordatorios (texto, cuando) VALUES (?, ?)",
+                     (r.texto.strip(), cuando))
+    return filas("SELECT * FROM recordatorios WHERE id = ?", (nuevo,))[0]
+
+
+@app.patch("/api/recordatorios/{id_}")
+def cambiar_recordatorio(id_: int, c: RecordatorioCambio) -> dict:
+    exigir(ejecutar("UPDATE recordatorios SET hecho = ? WHERE id = ?", (int(c.hecho), id_)))
+    return filas("SELECT * FROM recordatorios WHERE id = ?", (id_,))[0]
+
+
+@app.delete("/api/recordatorios/{id_}", status_code=204)
+def borrar_recordatorio(id_: int) -> None:
+    exigir(ejecutar("DELETE FROM recordatorios WHERE id = ?", (id_,)))
+
+
+# ----------------------------------------------------------------------- Libros
+
+EstadoLibro = Literal["leyendo", "por-leer", "leido", "abandonado"]
+
+
+class Libro(BaseModel):
+    titulo: str = Field(min_length=1, max_length=300)
+    autor: str = Field("", max_length=200)
+    estado: EstadoLibro = "por-leer"
+    notas: str = Field("", max_length=4000)
+
+
+@app.get("/api/libros")
+def listar_libros() -> list[dict]:
+    return filas("SELECT * FROM libros ORDER BY actualizado DESC")
+
+
+@app.post("/api/libros", status_code=201)
+def crear_libro(b: Libro) -> dict:
+    nuevo = ejecutar("INSERT INTO libros (titulo, autor, estado, notas) VALUES (?, ?, ?, ?)",
+                     (b.titulo.strip(), b.autor.strip(), b.estado, b.notas.strip()))
+    return filas("SELECT * FROM libros WHERE id = ?", (nuevo,))[0]
+
+
+@app.put("/api/libros/{id_}")
+def cambiar_libro(id_: int, b: Libro) -> dict:
+    exigir(ejecutar("UPDATE libros SET titulo = ?, autor = ?, estado = ?, notas = ?, "
+                    "actualizado = datetime('now') WHERE id = ?",
+                    (b.titulo.strip(), b.autor.strip(), b.estado, b.notas.strip(), id_)))
+    return filas("SELECT * FROM libros WHERE id = ?", (id_,))[0]
+
+
+@app.delete("/api/libros/{id_}", status_code=204)
+def borrar_libro(id_: int) -> None:
+    exigir(ejecutar("DELETE FROM libros WHERE id = ?", (id_,)))
+
+
+# ------------------------------------------------------------------------- Luz
+
+class Luz(BaseModel):
+    encendida: bool
+
+
+@app.get("/api/luz")
+def leer_luz() -> dict:
+    # Más adelante: un ESP32 consultará este estado (o JARVIS se lo enviará).
+    return {"encendida": ajuste("luz_escritorio", "1") == "1"}
+
+
+@app.put("/api/luz")
+def cambiar_luz(l: Luz) -> dict:
+    guardar_ajuste("luz_escritorio", "1" if l.encendida else "0")
+    return {"encendida": l.encendida}
+
+
+# --------------------------------------------------------------------- Sistema
+
+def _leer(ruta: str, defecto: str = "") -> str:
+    try:
+        return Path(ruta).read_text().strip()
+    except OSError:
+        return defecto
+
+
+def _meminfo() -> dict[str, int]:
+    datos = {}
+    for linea in _leer("/proc/meminfo").splitlines():
+        clave, valor = linea.split(":", 1)
+        datos[clave] = int(valor.split()[0]) * 1024
+    return datos
+
+
+def _temperatura(nombre: str) -> float | None:
+    for h in Path("/sys/class/hwmon").glob("hwmon*"):
+        if _leer(f"{h}/name") == nombre:
+            v = _leer(f"{h}/temp1_input")
+            return round(int(v) / 1000, 1) if v else None
+    return None
+
+
+def _wifi() -> dict | None:
+    try:
+        salida = subprocess.run(["iw", "dev"], capture_output=True, text=True, timeout=3).stdout
+        interfaz = next((l.split()[1] for l in salida.splitlines() if "Interface" in l), None)
+        if not interfaz:
+            return None
+        link = subprocess.run(["iw", "dev", interfaz, "link"], capture_output=True,
+                              text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    datos = {"interfaz": interfaz}
+    for linea in link.splitlines():
+        linea = linea.strip()
+        if linea.startswith("SSID:"):
+            datos["red"] = linea.split(":", 1)[1].strip()
+        elif linea.startswith("signal:"):
+            datos["senal_dbm"] = int(linea.split()[1])
+        elif linea.startswith("freq:"):
+            datos["banda"] = "5 GHz" if float(linea.split()[1]) > 4000 else "2.4 GHz"
+    return datos if "red" in datos else None
+
+
+def _servicio(nombre: str, usuario: bool) -> bool:
+    cmd = ["systemctl"] + (["--user"] if usuario else []) + ["is-active", "--quiet", nombre]
+    try:
+        return subprocess.run(cmd, timeout=3).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _sistema() -> dict:
+    mem = _meminfo()
+    zram = _leer("/sys/block/zram0/mm_stat").split()
+    disco = shutil.disk_usage("/")
+    carga = _leer("/proc/loadavg").split()
+    bat = "/sys/class/power_supply/BAT0"
+    conservacion = next(Path("/sys/bus/platform/drivers/ideapad_acpi").glob("*/conservation_mode"), None)
+    return {
+        "hora": datetime.now(timezone.utc).isoformat(),
+        "encendido_seg": int(float(_leer("/proc/uptime", "0").split()[0])),
+        "memoria": {
+            "total": mem["MemTotal"], "disponible": mem["MemAvailable"],
+            "swap_total": mem["SwapTotal"], "swap_usada": mem["SwapTotal"] - mem["SwapFree"],
+            "zram_datos": int(zram[0]) if zram else None,
+            "zram_comprimido": int(zram[1]) if zram else None,
+        },
+        "cpu": {"carga_1m": float(carga[0]), "carga_5m": float(carga[1]),
+                "nucleos": os.cpu_count(), "temp_c": _temperatura("k10temp")},
+        "disco": {"total": disco.total, "usado": disco.used, "temp_c": _temperatura("nvme")},
+        "bateria": {
+            "porcentaje": int(_leer(f"{bat}/capacity", "0")),
+            "estado": _leer(f"{bat}/status"),
+            "conectada": _leer("/sys/class/power_supply/ADP0/online") == "1",
+            "conservacion": _leer(str(conservacion)) == "1" if conservacion else None,
+            "salud": round(100 * int(_leer(f"{bat}/energy_full", "0"))
+                           / max(1, int(_leer(f"{bat}/energy_full_design", "1")))),
+        },
+        "wifi": _wifi(),
+        "servicios": {
+            "Web (Caddy)": _servicio("jarvis-web", True),
+            "API": _servicio("jarvis-api", True),
+            "Tailscale": _servicio("tailscaled", False),
+        },
+    }
+
+
+@app.get("/api/sistema")
+async def sistema() -> dict:
+    return await asyncio.to_thread(_sistema)
+
+
+# ------------------------------------------------------------- Info del día
+
+_cache: dict[str, tuple[float, object]] = {}
+
+
+async def _con_cache(clave: str, segundos: int, funcion):
+    ahora = time.monotonic()
+    if clave in _cache and ahora - _cache[clave][0] < segundos:
+        return _cache[clave][1]
+    try:
+        valor = await funcion()
+    except (httpx.HTTPError, KeyError, ValueError, IndexError):
+        # Si el servicio falla, se usa el último dato conocido (o nada).
+        return _cache[clave][1] if clave in _cache else None
+    _cache[clave] = (ahora, valor)
+    return valor
+
+
+def _ubicacion() -> dict:
+    return {"nombre": ajuste("ubicacion_nombre", "Ciudad de México"),
+            "lat": float(ajuste("ubicacion_lat", "19.43")),
+            "lon": float(ajuste("ubicacion_lon", "-99.13"))}
+
+
+async def _clima() -> dict:
+    u = _ubicacion()
+    r = await client.get("https://api.open-meteo.com/v1/forecast", params={
+        "latitude": u["lat"], "longitude": u["lon"], "timezone": "auto",
+        "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
+        "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+        "forecast_days": 1})
+    r.raise_for_status()
+    d = r.json()
+    return {"lugar": u["nombre"], "actual": d["current"],
+            "max": d["daily"]["temperature_2m_max"][0], "min": d["daily"]["temperature_2m_min"][0],
+            "lluvia_prob": d["daily"]["precipitation_probability_max"][0]}
+
+
+async def _cambio() -> dict:
+    r = await client.get("https://api.frankfurter.dev/v1/latest",
+                         params={"base": "USD", "symbols": "MXN"})
+    r.raise_for_status()
+    d = r.json()
+    return {"usd_mxn": d["rates"]["MXN"], "fecha": d["date"]}
+
+
+async def _sismos() -> list[dict]:
+    desde = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S")
+    r = await client.get("https://earthquake.usgs.gov/fdsnws/event/1/query", params={
+        "format": "geojson", "starttime": desde, "minmagnitude": 3.5, "orderby": "time",
+        "minlatitude": 14, "maxlatitude": 33, "minlongitude": -118, "maxlongitude": -86,
+        "limit": 6})
+    r.raise_for_status()
+    return [{"magnitud": f["properties"]["mag"], "lugar": f["properties"]["place"],
+             "hora": datetime.fromtimestamp(f["properties"]["time"] / 1000, timezone.utc).isoformat(),
+             "lat": f["geometry"]["coordinates"][1], "lon": f["geometry"]["coordinates"][0]}
+            for f in r.json()["features"]]
+
+
+@app.get("/api/info")
+async def info() -> dict:
+    clima, cambio, sismos = await asyncio.gather(
+        _con_cache("clima", 15 * 60, _clima),
+        _con_cache("cambio", 60 * 60, _cambio),
+        _con_cache("sismos", 10 * 60, _sismos))
+    return {"clima": clima, "cambio": cambio, "sismos": sismos}
+
+
+class Ubicacion(BaseModel):
+    ciudad: str = Field(min_length=2, max_length=100)
+
+
+@app.put("/api/ajustes/ubicacion")
+async def cambiar_ubicacion(u: Ubicacion) -> dict:
+    r = await client.get("https://geocoding-api.open-meteo.com/v1/search",
+                         params={"name": u.ciudad, "count": 1, "language": "es"})
+    resultados = r.json().get("results") if r.status_code == 200 else None
+    if not resultados:
+        raise HTTPException(404, f"No encontré la ciudad «{u.ciudad}». Prueba con otro nombre.")
+    lugar = resultados[0]
+    nombre = ", ".join(x for x in (lugar["name"], lugar.get("admin1")) if x)
+    guardar_ajuste("ubicacion_nombre", nombre)
+    guardar_ajuste("ubicacion_lat", str(lugar["latitude"]))
+    guardar_ajuste("ubicacion_lon", str(lugar["longitude"]))
+    _cache.pop("clima", None)
+    return _ubicacion()

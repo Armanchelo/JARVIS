@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1322">
+  <title>JARVIS</title>
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="stylesheet" href="assets/jarvis.css">
+  <script type="module" src="assets/jarvis.js"></script>
+</head>
+<body>
+  <!-- ============================ El cuarto ============================ -->
+  <!-- Tres capas con las mismas coordenadas (las de la foto, ver ESCENAS en jarvis.js):
+       1) la foto y la luz, 2) vistas previas en perspectiva, 3) zonas interactivas. -->
+  <div class="escena" id="escena">
+    <svg class="foto" id="foto" preserveAspectRatio="none" role="img"
+         aria-label="Mi cuarto: escritorio con laptop, dos monitores, pizarrón, libros y apagador">
+      <defs>
+        <radialGradient id="sombra-luz">
+          <stop offset="0" stop-color="#03060f" stop-opacity="0.78"/>
+          <stop offset="0.6" stop-color="#03060f" stop-opacity="0.55"/>
+          <stop offset="1" stop-color="#03060f" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="brillo-luz">
+          <stop offset="0" stop-color="#ffe7b8" stop-opacity="0.2"/>
+          <stop offset="1" stop-color="#ffe7b8" stop-opacity="0"/>
+        </radialGradient>
+        <filter id="difuso" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+        <!-- Las pantallas emiten su propia luz: la sombra no las oscurece -->
+        <mask id="mascara-luz" maskUnits="userSpaceOnUse">
+          <rect id="mascara-fondo" fill="#fff"/>
+          <g id="mascara-pantallas" fill="#000"></g>
+        </mask>
+      </defs>
+      <image id="foto-img" x="0" y="0"/>
+      <!-- Luz del escritorio: las fotos están tomadas con la luz prendida -->
+      <g class="luz" aria-hidden="true">
+        <ellipse class="luz-brillo" id="luz-brillo" fill="url(#brillo-luz)"/>
+        <g class="luz-sombra" mask="url(#mascara-luz)">
+          <ellipse id="luz-sombra" fill="url(#sombra-luz)"/>
+          <polygon id="luz-tira" fill="#1a1d26" opacity="0.92" filter="url(#difuso)"/>
+        </g>
+      </g>
+    </svg>
+
+    <!-- Vistas previas: cada capa se deforma con una homografía para calzar con su superficie -->
+    <div class="capas" aria-hidden="true">
+      <div class="capa capa-pizarron" id="capa-pizarron"><div class="pv-pizarron" id="previa-pizarron"></div></div>
+      <div class="capa capa-pantalla capa-laptop" id="capa-laptop"><div class="pv-ventana" id="previa-laptop"></div></div>
+      <div class="capa capa-pantalla capa-monitor" id="capa-monitor"><div class="pv-escritorio" id="previa-monitor"></div></div>
+    </div>
+
+    <svg class="zonas" id="zonas" preserveAspectRatio="none">
+      <defs>
+        <!-- Resplandor cálido de las zonas interactivas (en unidades de la foto) -->
+        <filter id="resplandor" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="18" result="b1"/>
+          <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="b2"/>
+          <feMerge><feMergeNode in="b1"/><feMergeNode in="b1"/><feMergeNode in="b2"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <!-- Las zonas se generan desde zonas.js -->
+    </svg>
+  </div>
+
+  <div class="chip-estado" id="chip-estado"><span class="punto"></span><span>JARVIS</span></div>
+  <p class="pista" id="pista">Toca el pizarrón, la laptop, los monitores, los libros o el apagador.</p>
+
+  <!-- ============================ Vistas ============================ -->
+  <button class="volver" id="volver" type="button" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Volver al cuarto
+  </button>
+
+  <!-- Pizarrón -->
+  <section class="vista" id="vista-pizarron" data-vista="pizarron" hidden aria-labelledby="t-pizarron">
+    <div class="pizarron">
+      <h1 class="sr" id="t-pizarron">Pizarrón</h1>
+
+      <div class="pz-col">
+        <h2 class="plumon azul">Pendientes</h2>
+        <form class="pz-agregar" id="form-pendiente">
+          <label class="sr" for="in-pendiente">Nuevo pendiente</label>
+          <input id="in-pendiente" name="texto" placeholder="Agregar pendiente" autocomplete="off" required maxlength="500">
+          <button type="submit">Agregar</button>
+        </form>
+        <ul class="pz-lista" id="lista-pendientes"></ul>
+      </div>
+
+      <div class="pz-col">
+        <h2 class="plumon rojo">Recordatorios</h2>
+        <form class="pz-agregar pz-recordatorio" id="form-recordatorio">
+          <label class="sr" for="in-recordatorio">Qué recordar</label>
+          <input id="in-recordatorio" name="texto" placeholder="Qué recordar" autocomplete="off" required maxlength="500">
+          <label class="sr" for="in-cuando">Cuándo</label>
+          <input id="in-cuando" name="cuando" type="datetime-local" required>
+          <button type="submit">Agregar</button>
+        </form>
+        <ul class="pz-lista" id="lista-recordatorios"></ul>
+      </div>
+
+      <div class="pz-col pz-hoy" id="pz-hoy">
+        <h2 class="plumon verde">Hoy</h2>
+        <div id="hoy-contenido"><p class="pz-vacio">Cargando…</p></div>
+      </div>
+
+      <div class="pz-notas">
+        <div class="pz-notas-cabecera">
+          <h2 class="plumon negro">Notas</h2>
+          <button type="button" class="boton-plumon" id="nueva-nota">Nueva nota</button>
+        </div>
+        <div class="notas" id="notas"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Servidor (laptop) -->
+  <section class="vista" id="vista-servidor" data-vista="servidor" hidden aria-labelledby="t-servidor">
+    <div class="laptop">
+      <div class="laptop-pantalla">
+        <header class="srv-cabecera">
+          <h1 id="t-servidor">Servidor</h1>
+          <p id="srv-encendido"></p>
+        </header>
+        <div class="srv-medidores" id="srv-medidores"></div>
+        <div class="srv-detalles" id="srv-detalles"></div>
+      </div>
+      <div class="laptop-base" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <!-- Herramientas (monitores) -->
+  <section class="vista" id="vista-herramientas" data-vista="herramientas" hidden aria-labelledby="t-herramientas">
+    <h1 class="sr" id="t-herramientas">Mis herramientas</h1>
+    <div class="monitores">
+      <div class="monitor">
+        <div class="monitor-pantalla">
+          <header class="mon-cabecera">
+            <h2>SHParro</h2>
+            <a href="/shparro/">Abrir portal</a>
+          </header>
+          <div class="apps" id="apps-shparro"></div>
+        </div>
+        <div class="monitor-pie" aria-hidden="true"></div>
+      </div>
+      <div class="monitor">
+        <div class="monitor-pantalla">
+          <header class="mon-cabecera"><h2>Otros proyectos</h2></header>
+          <div class="apps" id="apps-otros"></div>
+        </div>
+        <div class="monitor-pie" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Libros -->
+  <section class="vista" id="vista-libros" data-vista="libros" hidden aria-labelledby="t-libros">
+    <div class="librero">
+      <header class="lib-cabecera">
+        <h1 id="t-libros">Mis libros</h1>
+        <button type="button" class="boton" id="nuevo-libro">Agregar libro</button>
+      </header>
+      <div id="repisas"></div>
+    </div>
+  </section>
+
+  <dialog class="dialogo" id="dialogo-libro" aria-labelledby="t-dialogo-libro">
+    <form method="dialog" id="form-libro">
+      <h2 id="t-dialogo-libro">Libro</h2>
+      <label>Título<input name="titulo" required maxlength="300" autocomplete="off"></label>
+      <label>Autor<input name="autor" maxlength="200" autocomplete="off"></label>
+      <label>Estado
+        <select name="estado">
+          <option value="leyendo">Leyendo</option>
+          <option value="por-leer">Por leer</option>
+          <option value="leido">Leído</option>
+          <option value="abandonado">Abandonado</option>
+        </select>
+      </label>
+      <label>Notas<textarea name="notas" rows="3" maxlength="4000"></textarea></label>
+      <div class="dialogo-acciones">
+        <button type="button" class="boton-texto peligro" id="borrar-libro">Quitar del librero</button>
+        <span class="espacio"></span>
+        <button type="button" class="boton-texto" id="cancelar-libro">Cancelar</button>
+        <button type="submit" class="boton" value="guardar">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="aviso" id="aviso" role="status" aria-live="polite"></div>
+</body>
+</html>

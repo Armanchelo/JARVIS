@@ -1,0 +1,14 @@
+[Unit]
+Description=JARVIS API (FastAPI en 127.0.0.1:8000)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/Projects/JARVIS/api
+EnvironmentFile=-%h/Projects/JARVIS/api/.env
+ExecStart=%h/Projects/JARVIS/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --proxy-headers
+Restart=on-failure
+RestartSec=3
+MemoryMax=300M
+
+[Install]
+WantedBy=default.target

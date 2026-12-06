@@ -1,0 +1,140 @@
+# JARVIS — servidor local 24/7
+
+JARVIS es esta laptop convertida en servidor personal. Aloja herramientas web hechas en HTML/JS y un backend en Python para las herramientas que necesitan hacer peticiones a servicios externos. Solo se accede a ella desde los dispositivos del dueño, a través de Tailscale. Nada se expone a internet.
+
+> **¿Estás en otra computadora y no en la laptop `jarvis`?** Sigue `DESARROLLO.md`: ahí se explica cómo correr JARVIS para desarrollo sin tocar la configuración del servidor.
+
+El dueño habla español: responde en español. No tiene contraseña de sudo disponible para Claude: los comandos que requieran `sudo` se le entregan listos para copiar y él los corre.
+
+## Arquitectura
+
+```
+dispositivo del dueño ──Tailscale (HTTPS)──► tailscale serve :443
+                                               └─► Caddy 127.0.0.1:8080   (jarvis-web)
+                                                     ├─ /api/*  → FastAPI 127.0.0.1:8000   (jarvis-api)
+                                                     └─ /*      → public/  (archivos estáticos)
+```
+
+- **Caddy y la API escuchan solo en `127.0.0.1`.** La única entrada desde fuera es `tailscale serve`, que da HTTPS con el certificado de Tailscale. No cambies `bind` ni abras puertos en firewalld o en el módem sin que el dueño lo pida.
+- Ambos corren como **servicios systemd de usuario** (no del sistema), con *linger* activado: arrancan con el equipo aunque nadie inicie sesión. Así no hay problemas de permisos ni de SELinux con `~/`.
+- Las herramientas que llaman a APIs externas lo hacen vía `/api/...`. Así se evita CORS y las claves no llegan al navegador.
+
+## Direcciones
+
+- Portada: https://jarvis.taile903b4.ts.net/
+- SHParro: https://jarvis.taile903b4.ts.net/shparro/
+- Solo accesibles desde dispositivos de la tailnet del dueño (la laptop `jarvis` y su `iphone-13`).
+- `tailscale serve --bg 8080` ya está configurado y persiste tras reinicios. El usuario es operador de Tailscale, así que `tailscale serve ...` no necesita sudo.
+
+## Proyectos servidos
+
+Los proyectos **no se copian dentro de JARVIS**: se quedan en su carpeta (cada uno con su git) y el `Caddyfile` los publica bajo una ruta con `handle_path`, ocultando archivos internos. Requisito: el proyecto debe usar enlaces relativos.
+
+| Ruta | Carpeta | Notas |
+|---|---|---|
+| `/shparro/` | `~/Projects/SHParro` | Se ocultan `.git`, `docs/`, `development.txt` y `README.md`. La herramienta CEM aún no está terminada; su descarga de cartas (`getF10KDescarga.do` de INEGI) no permite CORS, así que cuando se implemente debe pasar por un endpoint de `api/app.py`. TRAN-ALL y el WMS de ArMAPS sí permiten CORS. |
+
+Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `systemctl --user reload jarvis-web`, y añadirlo a `public/herramientas.json`. SHParro no va en ese archivo: el monitor izquierdo lo lee de `/shparro/tools.json`.
+
+## La landing: el cuarto
+
+`public/index.html` es una foto del cuarto del dueño con objetos interactivos. Es una sola página (sin recargas); cada objeto abre una "vista" con zoom hacia él. La URL usa hash (`#/pizarron`, `#/servidor`, `#/herramientas`, `#/libros`), así que el botón atrás funciona y se puede entrar directo a una vista.
+
+| Objeto en la foto | Vista | Qué muestra |
+|---|---|---|
+| Pizarrón | `#/pizarron` | Pendientes, recordatorios con fecha, notas (papelitos con imán) e "Hoy": clima, dólar y sismos. En la foto se ven los pendientes escritos con plumón. |
+| Laptop | `#/servidor` | Estado del equipo (RAM, swap/zram, CPU y temperatura, disco, batería, Wi-Fi, servicios). Se actualiza cada 5 s. En la foto, la pantalla muestra barras en vivo. |
+| Los dos monitores | `#/herramientas` | Un solo objeto. Monitor izquierdo: herramientas de SHParro (lee `/shparro/tools.json`). Derecho: `public/herramientas.json` (vacío por ahora). |
+| Libros (repisa) | `#/libros` | Librero por estado: leyendo, por leer, leídos, abandonados. |
+| Apagador | — | Prende/apaga la luz LED del escritorio en la foto (efecto visual) y guarda el estado en `/api/luz`. |
+
+**Detalles de implementación:**
+- Hay **dos fotos**, una por orientación: `assets/cuarto-h-4k.webp` (horizontal, original 5504×3072) y `assets/cuarto-v-4k.webp` (vertical, original 3600×6400), más una versión diminuta desenfocada de cada una para el fondo. La página elige la foto según `innerWidth / innerHeight`.
+- **Las zonas interactivas se definen en `public/zonas.js`** (lo edita el dueño): `id`, `nombre`, `destino` (`#/vista`, `'luz'` o cualquier URL; con URL hace zoom y navega, `nuevaPestana` opcional) y límites `horizontal`/`vertical` en píxeles de la foto original. Una zona sin límites para una foto no aparece en ella. `jarvis.js` genera los `<a class="zona">` dentro de `svg#zonas`. Abrir la portada con **`?medir`** carga `assets/medir.js`: clics sobre la foto → puntos listos para copiar.
+- El resto de la geometría vive en `ESCENAS` (en `jarvis.js`), **en píxeles de la foto original**: `superficies` (las 4 esquinas, en orden sup-izq, sup-der, inf-der, inf-izq, del pizarrón, la pantalla de la laptop y el monitor derecho) y `luz` (tira LED, área iluminada y `pantallas` que la sombra no debe oscurecer). Si se cambia una foto, hay que volver a medir todo eso y las zonas; se midió con recortes de la foto con cuadrícula de coordenadas.
+- La escena tiene tres capas con el mismo encuadre: `svg#foto` (foto y luz), `.capas` (vistas previas en HTML) y `svg#zonas` (polígonos con brillo). `maquetar()` calcula un `viewBox` que llena la pantalla (cover) sin recortar ninguna zona.
+- **Vistas previas en perspectiva:** cada `.capa` tiene un tamaño de diseño fijo (pizarrón 600×900, pantallas 1600×900) y `matrizPerspectiva()` le aplica una homografía (`matrix3d`) para que sus esquinas caigan exactamente sobre la superficie de la foto. El pizarrón usa `mix-blend-mode: multiply` para parecer tinta; el monitor derecho continúa el wallpaper del izquierdo con los iconos de las herramientas.
+- Las zonas brillan con la luz cálida del LED (`--led`) en hover/foco; en pantallas táctiles tienen un contorno tenue permanente. Al cargar, cada objeto se ilumina una vez.
+- La "luz apagada" es una sombra radial en el SVG con una máscara que deja fuera las pantallas (emiten su propia luz). No hay foto con la luz apagada.
+- Diseño: cada vista imita su objeto (pizarra blanca con marco, pantalla de laptop, monitores con el wallpaper morado/rosa del dueño, librero con lomos). Fuentes locales en `public/assets/fonts/`: Atkinson Hyperlegible Next (todo) y Kalam (letra de plumón).
+- Sin frameworks ni build: HTML, CSS y un módulo JS.
+- Pendiente acordado: en las fotos siguen los objetos que el dueño quería quitar (la taza y cosas sobre la repisa al final del escritorio, y el cubo de abajo). Decidió dejarlos por ahora; si manda fotos editadas, basta con reemplazar los `.webp` (mismo encuadre) o volver a medir si cambia.
+
+## Datos
+
+Todo lo personal se guarda en la laptop, en `data/jarvis.db` (SQLite, fuera de git; tablas `pendientes`, `notas`, `recordatorios`, `libros`, `ajustes`). Así se ve igual desde la laptop y el iPhone. **Respáldalo** si se va a reinstalar algo.
+
+Endpoints principales (`api/app.py`, documentación en `/api/docs`):
+
+| Ruta | Uso |
+|---|---|
+| `/api/pendientes`, `/api/notas`, `/api/recordatorios`, `/api/libros` | CRUD (GET, POST y PATCH/PUT/DELETE por id). |
+| `/api/sistema` | Estado del equipo leído de `/proc` y `/sys` (hwmon `k10temp`/`nvme`, `BAT0`, `ideapad_acpi`, `iw`). |
+| `/api/info` | Clima (Open-Meteo), dólar (Frankfurter) y sismos de México (USGS), con caché de 10–60 min. Ninguno necesita clave. |
+| `/api/ajustes/ubicacion` | PUT `{ciudad}`: cambia la ciudad del clima (geocodificación de Open-Meteo). Por defecto Ciudad de México. |
+| `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
+
+Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale.
+
+## Ideas acordadas para después
+
+- **ESP32** para controlar la luz real del escritorio desde `/api/luz`.
+- **Google Calendar y Gmail** en el pizarrón (necesitará OAuth; las credenciales irían en `api/.env`).
+- Avisos al iPhone (ntfy), monitor de caídas de internet, descargas en segundo plano para las herramientas de SHParro (CEM).
+
+## Estructura
+
+| Ruta | Qué es |
+|---|---|
+| `DESARROLLO.md` | Cómo preparar otra computadora para programar y cómo actualizar el servidor con `git pull`. |
+| `public/` | Raíz web. Lo que se pone aquí se sirve tal cual. |
+| `public/index.html` | La landing del cuarto (foto, capas en perspectiva y zonas) y las cuatro vistas. |
+| `public/zonas.js` | Zonas clicables del cuarto y a dónde llevan. |
+| `public/assets/jarvis.css`, `jarvis.js`, `medir.js` | Estilos y lógica de la landing; herramienta `?medir`. |
+| `public/assets/cuarto-{h,v}-4k.webp`, `cuarto-{h,v}-fondo.webp` | Las fotos horizontal y vertical en 4K, y sus fondos desenfocados. |
+| `public/assets/fonts/` | Fuentes locales (`fonts.css`). |
+| `public/herramientas.json` | Proyectos propios que aparecen en el monitor derecho (`nombre`, `descripcion`, `ruta`, `icono` opcional). |
+| `api/app.py` | Backend FastAPI. Todas las rutas empiezan con `/api/`. |
+| `api/requirements.txt` | Dependencias de Python (se instalan en `.venv/`). |
+| `api/.env` | Claves y secretos (no existe hasta que se cree; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
+| `data/jarvis.db` | Datos personales (SQLite). En `.gitignore`. |
+| `Caddyfile` | Configuración de Caddy. |
+| `systemd/*.service` | Unidades de usuario. Están enlazadas desde `~/.config/systemd/user/`. |
+| `.venv/` | Entorno virtual de Python (Python 3.15 de Fedora). |
+
+## Tareas comunes
+
+**Agregar una herramienta estática:** crear `public/herramientas/<nombre>/index.html` y añadir su entrada a `public/herramientas.json` (aparece en el monitor derecho). No hace falta reiniciar nada.
+
+**Agregar un endpoint:** editar `api/app.py` (ruta bajo `/api/...`, reutilizar el `client` de httpx compartido), y luego `systemctl --user restart jarvis-api`. Si hace falta una librería nueva: añadirla a `api/requirements.txt` y `.venv/bin/pip install -r api/requirements.txt`.
+
+**Agregar una clave de API:** ponerla en `api/.env` como `NOMBRE=valor`, leerla con `os.environ["NOMBRE"]`, y `systemctl --user restart jarvis-api`.
+
+**Cambiar el Caddyfile:** `systemctl --user reload jarvis-web`.
+
+**Probar en local:** `curl 127.0.0.1:8080/` y `curl 127.0.0.1:8080/api/salud`. Documentación interactiva de la API en `/api/docs`.
+
+**Estado y logs:**
+```bash
+systemctl --user status jarvis-web jarvis-api
+journalctl --user -u jarvis-api -f
+tailscale serve status
+```
+
+## Restricciones del equipo
+
+- **Hardware:** Lenovo IdeaPad 81H9, Ryzen 5 2500U, **4 GB de RAM** (3.4 GB útiles), NVMe de 128 GB con btrfs. La memoria es el recurso escaso: evita dependencias pesadas (Node con bundlers, bases de datos servidor, contenedores) salvo que el dueño lo pida. Para guardar datos, prefiere archivos JSON o SQLite.
+- Los servicios tienen `MemoryMax` (API 300 MB, web 200 MB).
+- **Batería al 49% de salud:** el modo conservación de Lenovo (carga limitada a ~60%) debe seguir activado. Lo aplica `/etc/tmpfiles.d/ideapad-conservation.conf`.
+- **Suspensión desactivada:** `sleep/suspend/hibernate.target` están enmascarados y logind ignora la tapa (`/etc/systemd/logind.conf.d/servidor.conf`). En KDE (`~/.config/powerdevilrc`, perfil AC) cerrar la tapa y la inactividad no hacen nada.
+- **Red:** Wi-Fi Realtek RTL8821CE con señal débil. Para estabilidad se recomienda el adaptador USB de Ethernet.
+- Sistema: Fedora 45, KDE Plasma (Wayland). Memoria swap: zram con zstd + `/var/swap/swapfile` de 4 GB en disco como respaldo.
+
+## Deshacer el modo servidor
+
+```bash
+systemctl --user disable --now jarvis-web jarvis-api
+tailscale serve reset
+sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target
+sudo rm /etc/systemd/logind.conf.d/servidor.conf /etc/tmpfiles.d/ideapad-conservation.conf
+```

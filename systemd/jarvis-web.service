@@ -1,0 +1,13 @@
+[Unit]
+Description=JARVIS web (Caddy en 127.0.0.1:8080)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/caddy run --config %h/Projects/JARVIS/Caddyfile --adapter caddyfile
+ExecReload=/usr/bin/caddy reload --config %h/Projects/JARVIS/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=3
+MemoryMax=200M
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,40 @@
+# Servidor web de JARVIS.
+# Solo escucha en localhost: el acceso desde fuera es exclusivamente por Tailscale
+# (`tailscale serve` publica https://jarvis.<tailnet>.ts.net -> 127.0.0.1:8080).
+# Para aplicar cambios: systemctl --user reload jarvis-web
+
+{
+	admin localhost:2019
+}
+
+:8080 {
+	bind 127.0.0.1
+	encode zstd gzip
+
+	# Backend en Python (FastAPI). Las rutas conservan el prefijo /api.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	# Proyecto SHParro, servido desde su propia carpeta (tiene su propio git).
+	# Sus enlaces son relativos, así que funciona bajo /shparro/ sin cambios.
+	redir /shparro /shparro/
+	handle_path /shparro/* {
+		root * {$HOME}/Projects/SHParro
+		# No publicar archivos internos del proyecto.
+		@interno path /.git /.git/* /docs /docs/* /development.txt /README.md /*/README.md /*/*/README.md
+		respond @interno 404
+		file_server
+	}
+
+	# Portada de JARVIS y herramientas propias.
+	handle {
+		root * {$HOME}/Projects/JARVIS/public
+		file_server
+	}
+
+	log {
+		output stderr
+		format console
+	}
+}
