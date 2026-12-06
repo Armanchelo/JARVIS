@@ -50,7 +50,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 
 **Detalles de implementación:**
 - Hay **dos fotos**, una por orientación: `assets/cuarto-h-4k.webp` (horizontal, original 5504×3072) y `assets/cuarto-v-4k.webp` (vertical, original 3600×6400), más una versión diminuta desenfocada de cada una para el fondo. La página elige la foto según `innerWidth / innerHeight`.
-- **Las zonas interactivas se definen en `public/zonas.js`** (lo edita el dueño): `id`, `nombre`, `destino` (`#/vista`, `'luz'` o cualquier URL; con URL hace zoom y navega, `nuevaPestana` opcional) y límites `horizontal`/`vertical` en píxeles de la foto original. Una zona sin límites para una foto no aparece en ella. `jarvis.js` genera los `<a class="zona">` dentro de `svg#zonas`. Abrir la portada con **`?medir`** carga `assets/medir.js`: clics sobre la foto → puntos listos para copiar.
+- **Las zonas interactivas se definen en `public/zonas.js`** (lo edita el dueño): `id`, `nombre`, `destino` (`#/vista`, `'luz'` o cualquier URL; con URL hace zoom y navega, `nuevaPestana` opcional) y límites `horizontal`/`vertical` en píxeles de la foto original. Una zona sin límites para una foto no aparece en ella. `jarvis.js` genera los `<a class="zona">` dentro de `svg#zonas`. Abrir la portada con **`?medir`** carga `assets/medir.js`, un editor de límites: se elige una zona existente (o "Nueva"), se arrastran/agregan/borran puntos con zoom (rueda o pellizco) y "Copiar" da la línea `horizontal: '...'` / `vertical: '...'` para pegar en `zonas.js`. Las instrucciones para el dueño están en el encabezado de `zonas.js`; si cambias el editor, actualízalas.
 - El resto de la geometría vive en `ESCENAS` (en `jarvis.js`), **en píxeles de la foto original**: `superficies` (las 4 esquinas, en orden sup-izq, sup-der, inf-der, inf-izq, del pizarrón, la pantalla de la laptop y el monitor derecho) y `luz` (tira LED, área iluminada y `pantallas` que la sombra no debe oscurecer). Si se cambia una foto, hay que volver a medir todo eso y las zonas; se midió con recortes de la foto con cuadrícula de coordenadas.
 - La escena tiene tres capas con el mismo encuadre: `svg#foto` (foto y luz), `.capas` (vistas previas en HTML) y `svg#zonas` (polígonos con brillo). `maquetar()` calcula un `viewBox` que llena la pantalla (cover) sin recortar ninguna zona.
 - **Vistas previas en perspectiva:** cada `.capa` tiene un tamaño de diseño fijo (pizarrón 600×900, pantallas 1600×900) y `matrizPerspectiva()` le aplica una homografía (`matrix3d`) para que sus esquinas caigan exactamente sobre la superficie de la foto. El pizarrón usa `mix-blend-mode: multiply` para parecer tinta; el monitor derecho continúa el wallpaper del izquierdo con los iconos de las herramientas.
@@ -86,6 +86,7 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 
 | Ruta | Qué es |
 |---|---|
+| `PERSONALIZAR.md` | Guía para el dueño: dónde editar zonas y overlays (esquinas, contenido y estilos de cada uno). Actualízala si cambian esos nombres. |
 | `DESARROLLO.md` | Cómo preparar otra computadora para programar y cómo actualizar el servidor con `git pull`. |
 | `public/` | Raíz web. Lo que se pone aquí se sirve tal cual. |
 | `public/index.html` | La landing del cuarto (foto, capas en perspectiva y zonas) y las cuatro vistas. |

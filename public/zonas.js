@@ -28,11 +28,29 @@
 //                original, recorriendo el borde del objeto. Si una zona no tiene
 //                límites para una foto, en esa foto no aparece.
 //
-//  ¿Cómo saco los puntos?  Abre la página con  ?medir  al final, por ejemplo:
+//  ¿Cómo saco o corrijo los puntos?  Abre la página con  ?medir  al final:
 //      https://jarvis.taile903b4.ts.net/?medir
-//  Haz clic alrededor del objeto (en orden, siguiendo su borde) y copia el
-//  resultado con el botón "Copiar". Gira el celular o cambia el tamaño de la
-//  ventana para medir en la otra foto.
+//  (desde la laptop es más preciso). Aparece un panel abajo a la izquierda.
+//
+//    1. En "Zona" elige la zona a corregir (ej. pizarron) y aparecen sus
+//       límites como puntos azules. Para una zona nueva deja "Nueva".
+//    2. Edita:
+//         - Arrastra un punto para moverlo.
+//         - Clic en la foto agrega un punto; con 3 o más se inserta en el
+//           lado más cercano del contorno (para una zona nueva, haz clic
+//           siguiendo el borde del objeto, en orden).
+//         - Toca un punto (se pone rosa) y "Borrar punto" o la tecla Supr
+//           para quitarlo.
+//    3. Zoom: rueda del mouse (hacia el cursor) y arrastra la foto para
+//       moverte; en el celular, pellizca. "Quitar zoom" vuelve a la normal.
+//    4. "Copiar" copia la línea completa, ej.  horizontal: '1672,857 ...',
+//       Pégala aquí en lugar de la línea "horizontal:" (o "vertical:") de esa
+//       zona y guarda. Recarga la página (Ctrl+Shift+R) para verla.
+//    5. Para la otra foto, gira el celular o haz la ventana angosta/ancha:
+//       el panel carga solo los límites de esa foto.
+//
+//  La línea punteada sobre cada objeto es el contorno que está guardado ahora,
+//  para comparar mientras editas. "Salir" vuelve a la página normal.
 //
 //  El orden de la lista es el orden en que se recorren con la tecla Tab y en
 //  que se iluminan al cargar. Si dos zonas se enciman, gana la de más abajo.
