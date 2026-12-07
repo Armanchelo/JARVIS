@@ -209,6 +209,8 @@ button { cursor: pointer; }
   border: 2px solid rgba(255, 255, 255, .22);
   font-size: 80px; line-height: 1;
 }
+/* Iconos de SHParro (sprite SVG de trazo) */
+.icono-svg { width: 55%; height: 55%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pv-app b { font-size: 36px; font-weight: 700; text-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
 
 /* Chip de estado y pista */

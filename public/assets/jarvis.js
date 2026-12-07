@@ -401,9 +401,19 @@ function previaLaptop(sis) {
   );
 }
 
+// SHParro nombra sus iconos ("globe", "map"…) del sprite /shparro/assets/icons.svg.
+// Un icono que no sea un nombre así (un símbolo como "◎") se muestra como texto.
+const SPRITE_SHPARRO = '/shparro/assets/icons.svg';
+function iconoApp(icono) {
+  if (!icono || !/^[a-z][a-z0-9-]*$/.test(icono)) return icono || '◇';
+  const svg = s('svg', { class: 'icono-svg', 'aria-hidden': 'true' });
+  svg.append(s('use', { href: `${SPRITE_SHPARRO}#i-${icono}` }));
+  return svg;
+}
+
 function previaMonitor(apps) {
   $('#previa-monitor').replaceChildren(...apps.slice(0, 8).map(a =>
-    h('div', { class: 'pv-app' }, h('span', {}, a.icono || '◇'), h('b', {}, a.nombre))));
+    h('div', { class: 'pv-app' }, h('span', {}, iconoApp(a.icono)), h('b', {}, a.nombre))));
 }
 
 let proximoRecordatorio = null;
@@ -754,7 +764,7 @@ function cerrarServidor() { clearInterval(timerServidor); }
 
 function tarjetaApp({ href, icono, nombre, descripcion, disponible = true }) {
   return h('a', { class: `app${disponible ? '' : ' no-disponible'}`, href },
-    h('span', { class: 'app-icono', 'aria-hidden': 'true' }, icono || '◇'),
+    h('span', { class: 'app-icono', 'aria-hidden': 'true' }, iconoApp(icono)),
     h('strong', {}, nombre),
     descripcion && h('span', { class: 'app-desc' }, descripcion),
     !disponible && h('span', { class: 'estado-app' }, 'En desarrollo'));
