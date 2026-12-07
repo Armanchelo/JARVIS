@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -437,6 +437,68 @@ async def info() -> dict:
 
 class Ubicacion(BaseModel):
     ciudad: str = Field(min_length=2, max_length=100)
+
+
+# ------------------------------------------------------------ INEGI (proxy)
+# Servicios de INEGI que no permiten CORS. SHParro los pide aquí cuando corre dentro de
+# JARVIS. Cada ruta llama a una sola URL fija de INEGI y valida lo que recibe.
+
+INEGI_TRANITRF_DESCARGA = "https://www.inegi.org.mx/app/geo2/tranitrf/download.do"
+INEGI_CARTAS = "https://www.inegi.org.mx/app/geo2/elevacionesmex/getF10KDescarga.do"
+INEGI_MDM61 = "https://gaia.inegi.org.mx/NLB/tunnel/wms/wms61"
+
+
+async def _inegi(metodo: str, url: str, **kwargs) -> httpx.Response:
+    try:
+        r = await client.request(metodo, url, timeout=60.0, **kwargs)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "No se pudo conectar con INEGI. Intenta de nuevo en unos minutos.") from e
+    if r.status_code != 200:
+        raise HTTPException(502, f"INEGI respondió {r.status_code}.")
+    return r
+
+
+@app.get("/api/inegi/tranitrf/descarga")
+async def tranitrf_descarga(archivo: str = Query(pattern=r"^[\w.-]{1,120}\.zip$")) -> Response:
+    """ZIP con los resultados de TRANITRF (CALCULOS.txt y VARIACION.txt)."""
+    r = await _inegi("GET", INEGI_TRANITRF_DESCARGA, params={"file": archivo})
+    return Response(r.content, media_type="application/zip")
+
+
+class CartaConsulta(BaseModel):
+    clave: str = Field(pattern=r"^[A-Za-z0-9]{3,12}$")
+    resolucion: Literal["5", "1.5"] = "5"
+    modelo: Literal["S", "T"] = "S"
+
+
+@app.post("/api/inegi/cem/cartas")
+async def cem_cartas(c: CartaConsulta) -> list:
+    """Archivos de MDE disponibles para una carta 1:10,000."""
+    r = await _inegi("POST", INEGI_CARTAS, data={"res": c.resolucion, "mod": c.modelo, "cve": c.clave.upper()})
+    try:
+        datos = r.json()
+    except ValueError as e:
+        raise HTTPException(502, "INEGI devolvió una respuesta que no es JSON.") from e
+    return datos if isinstance(datos, list) else []
+
+
+@app.get("/api/inegi/mdm61/capacidades")
+async def mdm61_capacidades() -> Response:
+    """GetCapabilities del Mapa Digital de México v6.1 (caché de 6 h)."""
+    async def pedir() -> str:
+        r = await _inegi("GET", INEGI_MDM61, params={"service": "WMS", "request": "GetCapabilities", "version": "1.1.1"})
+        return r.text
+    clave = "mdm61"
+    if clave in _cache and time.monotonic() - _cache[clave][0] < 6 * 3600:
+        return Response(_cache[clave][1], media_type="application/xml")
+    try:
+        xml = await pedir()
+    except HTTPException:
+        if clave in _cache:  # INEGI caído: se usa la última copia
+            return Response(_cache[clave][1], media_type="application/xml")
+        raise
+    _cache[clave] = (time.monotonic(), xml)
+    return Response(xml, media_type="application/xml")
 
 
 @app.put("/api/ajustes/ubicacion")
