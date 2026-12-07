@@ -44,7 +44,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 |---|---|---|
 | Pizarrón | `#/pizarron` | Pendientes, recordatorios con fecha, notas (papelitos con imán) e "Hoy": clima, dólar y sismos. En la foto se ven los pendientes escritos con plumón. |
 | Laptop | `#/servidor` | Estado del equipo (RAM, swap/zram, CPU y temperatura, disco, batería, Wi-Fi, servicios). Se actualiza cada 5 s. En la foto, la pantalla muestra barras en vivo. |
-| Los dos monitores | `#/herramientas` | Un solo objeto. Monitor izquierdo: herramientas de SHParro (lee `/shparro/tools.json`; `icon` es un nombre del sprite `/shparro/assets/icons.svg`). Derecho: `public/herramientas.json` (vacío por ahora). En la foto, el monitor izquierdo muestra un widget con hora, fecha y clima, y el derecho los iconos de las herramientas. |
+| Los dos monitores | abre `/shparro/` | Un solo objeto. Al tocarlos, zoom y luego abren SHParro directamente (su `destino` en `zonas.js` es `/shparro/`, no una vista). En la foto, el monitor izquierdo muestra un widget con hora, fecha y clima, y el derecho los iconos de las herramientas (lee `/shparro/tools.json`; `icon` es un nombre del sprite `/shparro/assets/icons.svg`). La vista `#/herramientas` (con los dos monitores y la lista de páginas, incluido `public/herramientas.json`) sigue en el código pero ya no se abre desde el cuarto. |
 | Libros (repisa) | `#/libros` | Librero por estado: leyendo, por leer, leídos, abandonados. |
 | Apagador | — | Prende/apaga la luz LED del escritorio en la foto (efecto visual) y guarda el estado en `/api/luz`. |
 

@@ -73,8 +73,8 @@ export const ZONAS = [
   },
   {
     id: 'monitores',
-    nombre: 'Monitores: mis herramientas',
-    destino: '#/herramientas',
+    nombre: 'Monitores: abrir SHParro',
+    destino: '/shparro/',
     horizontal: '2688,1328 3152,1372 3700,1472 3685,1945 3140,1745 2690,1655',
     vertical: '1480,2835 2075,2915 2775,3075 2740,3690 2050,3360 1482,3235',
   },
