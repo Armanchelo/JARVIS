@@ -17,7 +17,7 @@
 //                  '#/pizarron', '#/servidor', '#/herramientas', '#/libros'
 //                        → abre esa vista con zoom (sin recargar la página)
 //                  'luz' → prende/apaga la luz del escritorio
-//                  '/shparro/Web/CEM/'   → una página de este servidor
+//                  '/shparro/tools/cem-elevation/'   → una página de este servidor
 //                  'https://...'         → cualquier otra página
 //
 //    nuevaPestana  (opcional) true para abrir el destino en otra pestaña.

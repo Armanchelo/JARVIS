@@ -116,6 +116,7 @@ async function abrir(nombre, { animar = true } = {}) {
   if (!vistas[nombre] || vistaActual === nombre) return;
   if (vistaActual) await cerrar({ animar: false });
   vistaActual = nombre;
+  pausarParalaje();
   document.body.classList.add('en-vista');
   $('#pista').classList.add('oculta');
 
@@ -184,6 +185,7 @@ $$('.zona[data-enlace]').forEach(zona => {
     e.preventDefault();
     $('#pista').classList.add('oculta');
     if (!reducirMovimiento) {
+      pausarParalaje();
       escena.style.transform = transformZoom(zona);
       escena.classList.add('enfocada');
       await esperar(420);
@@ -218,6 +220,7 @@ const ESCENAS = {
       pizarron: [[1658, 853], [2212, 878], [2274, 1750], [1761, 1760]],
       laptop: [[1995.5, 1481], [2294.6, 1453.5], [2311.5, 1608], [2015, 1658]],
       monitor: [[3153, 1379], [3692, 1479], [3675, 1938], [3146, 1738]],
+      monitorIzq: [[2694, 1335], [3148, 1378], [3140, 1710], [2698, 1650]],
     },
     luz: {
       tira: '2480,990 3745,918 3748,936 2482,1008', cx: 3150, cy: 1260, rx: 1050, ry: 600,
@@ -231,6 +234,7 @@ const ESCENAS = {
       pizarron: [[102, 2152], [882, 2233], [937, 3340], [255, 3355]],
       laptop: [[558, 3017], [975, 2980], [993, 3190], [592, 3262]],
       monitor: [[2078, 2923], [2765, 3083], [2731, 3679], [2050, 3352]],
+      monitorIzq: [[1491, 2845], [2073, 2923], [2052, 3350], [1491, 3228]],
     },
     luz: {
       tira: '1235,2385 2885,2330 2887,2352 1237,2407', cx: 2100, cy: 2820, rx: 1200, ry: 760,
@@ -253,7 +257,8 @@ function cargarEscena(nombre) {
   img.setAttribute('href', e.foto);
   img.setAttribute('width', e.ancho);
   img.setAttribute('height', e.alto);
-  document.body.style.setProperty('--fondo', `url(${e.fondo})`);
+  // URL absoluta: dentro de una variable CSS, url() se resolvería desde jarvis.css (assets/assets/…).
+  document.body.style.setProperty('--fondo', `url("${new URL(e.fondo, location.href)}")`);
   document.body.dataset.escena = nombre;
   for (const zona of $$('.zona')) {
     const limites = ZONAS.find(z => z.id === zona.dataset.id)?.[nombre]?.trim();
@@ -262,8 +267,9 @@ function cargarEscena(nombre) {
   }
   const { luz } = e;
   $('#luz-tira').setAttribute('points', luz.tira);
-  const fondo = $('#mascara-fondo');
-  fondo.setAttribute('width', e.ancho); fondo.setAttribute('height', e.alto);
+  for (const rect of [$('#mascara-fondo'), $('#ambiente')]) {
+    rect.setAttribute('width', e.ancho); rect.setAttribute('height', e.alto);
+  }
   $('#mascara-pantallas').replaceChildren(...luz.pantallas.map(p => s('polygon', { points: p })));
   for (const [id, f] of [['#luz-sombra', 1], ['#luz-brillo', 0.85]]) {
     const el = $(id);
@@ -331,7 +337,7 @@ function matrizPerspectiva(w, h, q) {
   return `matrix3d(${a},${d},0,${g},${bb},${e},0,${hh},0,0,1,0,${c},${f},0,1)`;
 }
 
-const CAPAS = { pizarron: '#capa-pizarron', laptop: '#capa-laptop', monitor: '#capa-monitor' };
+const CAPAS = { pizarron: '#capa-pizarron', laptop: '#capa-laptop', monitor: '#capa-monitor', monitorIzq: '#capa-monitor-izq' };
 
 function colocarCapas() {
   const e = ESCENAS[escenaActual];
@@ -355,6 +361,135 @@ addEventListener('resize', () => {
   escena.offsetHeight;
   escena.style.transition = '';
 });
+
+// ================================================================ Paralaje
+// El cuarto se inclina un poco hacia donde apunta el mouse, o según cómo se sostiene el
+// teléfono (giroscopio). Todas las capas están dentro de #plano, así que zonas y overlays
+// siguen alineados con la foto. Se desactiva con una vista abierta o con movimiento reducido.
+
+const plano = $('#plano');
+const paralaje = { x: 0, y: 0, ox: 0, oy: 0, raf: 0, base: null };
+const limitar = v => Math.max(-1, Math.min(1, v));
+
+function pintarParalaje() {
+  paralaje.raf = 0;
+  paralaje.ox += (paralaje.x - paralaje.ox) * 0.1;
+  paralaje.oy += (paralaje.y - paralaje.oy) * 0.1;
+  const { ox, oy } = paralaje;
+  plano.style.transform =
+    `scale(1.06) translate3d(${(-ox * 1.2).toFixed(3)}%, ${(-oy * 1).toFixed(3)}%, 0) rotateY(${(ox * 1.2).toFixed(3)}deg) rotateX(${(-oy * 1).toFixed(3)}deg)`;
+  if (Math.abs(paralaje.x - ox) > 0.002 || Math.abs(paralaje.y - oy) > 0.002) paralaje.raf = requestAnimationFrame(pintarParalaje);
+}
+
+function moverParalaje(x, y) {
+  if (reducirMovimiento || vistaActual) return;
+  paralaje.x = limitar(x);
+  paralaje.y = limitar(y);
+  if (!paralaje.raf) paralaje.raf = requestAnimationFrame(pintarParalaje);
+}
+
+/** Endereza el cuarto de golpe (antes de hacer zoom, para que el zoom calce). */
+function pausarParalaje() {
+  cancelAnimationFrame(paralaje.raf);
+  Object.assign(paralaje, { x: 0, y: 0, ox: 0, oy: 0, raf: 0 });
+  plano.style.transform = '';
+}
+
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') moverParalaje(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1);
+});
+document.documentElement.addEventListener('pointerleave', () => moverParalaje(0, 0));
+
+// Giroscopio. iOS pide permiso con un toque (botón "Mover con el teléfono"); Android no.
+function escucharGiroscopio() {
+  addEventListener('deviceorientation', e => {
+    if (e.beta == null || e.gamma == null) return;
+    const angulo = screen.orientation?.angle ?? window.orientation ?? 0;
+    let gx = e.gamma, gy = e.beta;
+    if (angulo === 90) [gx, gy] = [e.beta, -e.gamma];
+    else if (angulo === -90 || angulo === 270) [gx, gy] = [-e.beta, e.gamma];
+    // La posición "neutra" sigue despacio a la mano: funciona sin importar cómo sostengas el teléfono.
+    paralaje.base ??= { gx, gy };
+    paralaje.base.gx += (gx - paralaje.base.gx) * 0.02;
+    paralaje.base.gy += (gy - paralaje.base.gy) * 0.02;
+    moverParalaje((gx - paralaje.base.gx) / 14, (gy - paralaje.base.gy) / 14);
+  });
+}
+
+const tactil = matchMedia('(hover: none) and (pointer: coarse)').matches;
+if (tactil && !reducirMovimiento && 'DeviceOrientationEvent' in window) {
+  const pidePermiso = typeof DeviceOrientationEvent.requestPermission === 'function';
+  if (!pidePermiso) escucharGiroscopio();
+  else {
+    const chip = $('#chip-giro');
+    const activar = async () => {
+      try {
+        if (await DeviceOrientationEvent.requestPermission() !== 'granted') return false;
+        localStorage.setItem('jarvis.giroscopio', '1');
+        chip.hidden = true;
+        escucharGiroscopio();
+        return true;
+      } catch { return false; }
+    };
+    if (localStorage.getItem('jarvis.giroscopio') === '1') {
+      // Ya se dio permiso antes: iOS lo confirma sin preguntar, pero solo durante un toque.
+      addEventListener('pointerdown', () => activar().then(ok => { chip.hidden = ok; }), { once: true });
+    } else {
+      chip.hidden = false;
+    }
+    chip.addEventListener('click', activar);
+  }
+}
+
+// ================================================================ Ambiente
+// La foto es de noche con la luz del escritorio prendida. Según la hora real del amanecer y
+// el atardecer (de /api/info), se aclara de día, se entibia en la hora dorada y se oscurece
+// de noche. La máscara de la luz deja intactas las pantallas.
+
+let infoDia = null;
+const MEDIA_HORA_DORADA = 45 * 60e3;
+
+function faseDelDia(ahora = Date.now()) {
+  const c = infoDia?.clima;
+  const amanecer = c?.amanecer ? new Date(c.amanecer).getTime() : null;
+  const atardecer = c?.atardecer ? new Date(c.atardecer).getTime() : null;
+  if (!amanecer || !atardecer) { // sin datos: por la hora local
+    const hora = new Date(ahora).getHours();
+    return hora === 6 || hora === 18 ? 'dorada' : hora > 6 && hora < 18 ? 'dia' : 'noche';
+  }
+  if (Math.abs(ahora - amanecer) < MEDIA_HORA_DORADA || Math.abs(ahora - atardecer) < MEDIA_HORA_DORADA) return 'dorada';
+  return ahora > amanecer && ahora < atardecer ? 'dia' : 'noche';
+}
+
+function pintarAmbiente() {
+  escena.dataset.ambiente = new URLSearchParams(location.search).get('ambiente') || faseDelDia();
+}
+
+// ======================================================= Monitor izquierdo
+// Un widget de escritorio sobre el wallpaper real: hora, fecha y clima.
+
+const fmtReloj = new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit' });
+const fmtFechaLarga = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function previaWidget() {
+  const ahora = new Date();
+  const c = infoDia?.clima;
+  const fecha = fmtFechaLarga.format(ahora);
+  $('#previa-monitor-izq').replaceChildren(
+    h('div', { class: 'pv-hora' }, fmtReloj.format(ahora)),
+    h('div', { class: 'pv-fecha' }, fecha[0].toUpperCase() + fecha.slice(1)),
+    c ? h('div', { class: 'pv-clima' },
+      h('b', {}, `${Math.round(c.actual.temperature_2m)}°`),
+      h('span', {}, CLIMA[c.actual.weather_code] ?? 'Clima'),
+      h('small', {}, c.lugar)) : null,
+  );
+}
+
+async function refrescarDia() {
+  try { infoDia = await api('GET', '/info'); } catch { /* sin datos: se usa la hora local */ }
+  pintarAmbiente();
+  previaWidget();
+}
 
 // Única animación automática: los objetos se iluminan una vez al entrar.
 function revelarZonas() {
@@ -902,5 +1037,10 @@ api('GET', '/luz').then(r => pintarLuz(r.encendida)).catch(() => {});
 estadoServidor();
 refrescarPrevias();
 previaHerramientas();
+pintarAmbiente();
+previaWidget();
+refrescarDia();
 setInterval(() => { if (!document.hidden && !vistaActual) refrescarPrevias(); }, 30000);
+setInterval(() => { if (!document.hidden) { previaWidget(); pintarAmbiente(); } }, 15000);
+setInterval(() => { if (!document.hidden) refrescarDia(); }, 15 * 60000);
 setInterval(estadoServidor, 60000);

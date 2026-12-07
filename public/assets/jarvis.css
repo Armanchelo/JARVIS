@@ -69,6 +69,16 @@ button { cursor: pointer; }
   will-change: transform;
 }
 .escena.enfocada { filter: brightness(.3) saturate(.75); }
+.escena { perspective: 1800px; }
+
+/* Paralaje: jarvis.js inclina el plano con el mouse o el giroscopio */
+.plano { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
+
+/* Ambiente según la hora real (ver faseDelDia en jarvis.js). Prueba cada fase con ?ambiente=dia|dorada|noche */
+.ambiente { opacity: 0; pointer-events: none; transition: opacity 2s ease, fill 2s ease; }
+.escena[data-ambiente="dia"] .ambiente { fill: #fff6e4; opacity: .38; mix-blend-mode: soft-light; }
+.escena[data-ambiente="dorada"] .ambiente { fill: #ff8a3d; opacity: .38; mix-blend-mode: soft-light; }
+.escena[data-ambiente="noche"] .ambiente { fill: #081236; opacity: .3; mix-blend-mode: multiply; }
 
 .foto, .zonas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .zonas { pointer-events: none; }
@@ -213,6 +223,21 @@ button { cursor: pointer; }
 .icono-svg { width: 55%; height: 55%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pv-app b { font-size: 36px; font-weight: 700; text-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
 
+/* Monitor izquierdo: widget de escritorio (hora, fecha y clima) sobre el wallpaper real */
+.capa-monitor-izq::after { opacity: .5; }
+.pv-widget {
+  position: absolute;
+  right: 90px; top: 150px;
+  display: grid; justify-items: end; gap: 6px;
+  text-align: right;
+  text-shadow: 0 4px 24px rgba(6, 4, 30, .55), 0 1px 3px rgba(6, 4, 30, .6);
+}
+.pv-hora { font-size: 190px; font-weight: 700; line-height: .95; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.pv-fecha { font-size: 46px; font-weight: 600; opacity: .92; }
+.pv-clima { display: flex; align-items: baseline; gap: 18px; margin-top: 18px; font-size: 44px; font-weight: 600; }
+.pv-clima b { font-size: 76px; }
+.pv-clima small { font-size: 34px; opacity: .8; }
+
 /* Chip de estado y pista */
 .chip-estado {
   position: fixed;
@@ -227,6 +252,22 @@ button { cursor: pointer; }
   font-size: 14px; font-weight: 600; letter-spacing: .02em;
   transition: opacity 300ms ease;
 }
+.chip-giro {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 14px 8px 10px;
+  border: 1px solid rgba(255, 231, 184, .35);
+  border-radius: 999px;
+  background: rgba(13, 19, 34, .72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--led);
+  font-size: 14px; font-weight: 600;
+}
+.chip-giro svg { width: 18px; height: 18px; }
+body.en-vista .chip-giro { opacity: 0; pointer-events: none; }
 .punto { width: 9px; height: 9px; border-radius: 50%; background: var(--texto-tenue); }
 .chip-estado.ok .punto { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
 .chip-estado.mal .punto { background: #f87171; }

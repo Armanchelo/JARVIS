@@ -32,7 +32,7 @@ Los proyectos **no se copian dentro de JARVIS**: se quedan en su carpeta (cada u
 
 | Ruta | Carpeta | Notas |
 |---|---|---|
-| `/shparro/` | `~/Projects/SHParro` | Se ocultan `.git`, `docs/`, `development.txt` y `README.md`. La herramienta CEM aún no está terminada; su descarga de cartas (`getF10KDescarga.do` de INEGI) no permite CORS, así que cuando se implemente debe pasar por un endpoint de `api/app.py`. TRAN-ALL y el WMS de ArMAPS sí permiten CORS. |
+| `/shparro/` | `~/Projects/SHParro` | Se ocultan `.git`, `docs/`, `development.txt` y `README.md`. SHParro detecta la API (`/api/salud`) y la usa para lo que INEGI bloquea por CORS (`/api/inegi/...`) y para guardar sus Notas de campo (`/api/campo/...`). Abierto por separado, funciona sin la API. |
 
 Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `systemctl --user reload jarvis-web`, y añadirlo a `public/herramientas.json`. SHParro no va en ese archivo: el monitor izquierdo lo lee de `/shparro/tools.json`.
 
@@ -44,7 +44,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 |---|---|---|
 | Pizarrón | `#/pizarron` | Pendientes, recordatorios con fecha, notas (papelitos con imán) e "Hoy": clima, dólar y sismos. En la foto se ven los pendientes escritos con plumón. |
 | Laptop | `#/servidor` | Estado del equipo (RAM, swap/zram, CPU y temperatura, disco, batería, Wi-Fi, servicios). Se actualiza cada 5 s. En la foto, la pantalla muestra barras en vivo. |
-| Los dos monitores | `#/herramientas` | Un solo objeto. Monitor izquierdo: herramientas de SHParro (lee `/shparro/tools.json`). Derecho: `public/herramientas.json` (vacío por ahora). |
+| Los dos monitores | `#/herramientas` | Un solo objeto. Monitor izquierdo: herramientas de SHParro (lee `/shparro/tools.json`; `icon` es un nombre del sprite `/shparro/assets/icons.svg`). Derecho: `public/herramientas.json` (vacío por ahora). En la foto, el monitor izquierdo muestra un widget con hora, fecha y clima, y el derecho los iconos de las herramientas. |
 | Libros (repisa) | `#/libros` | Librero por estado: leyendo, por leer, leídos, abandonados. |
 | Apagador | — | Prende/apaga la luz LED del escritorio en la foto (efecto visual) y guarda el estado en `/api/luz`. |
 
@@ -54,6 +54,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 - El resto de la geometría vive en `ESCENAS` (en `jarvis.js`), **en píxeles de la foto original**: `superficies` (las 4 esquinas, en orden sup-izq, sup-der, inf-der, inf-izq, del pizarrón, la pantalla de la laptop y el monitor derecho) y `luz` (tira LED, área iluminada y `pantallas` que la sombra no debe oscurecer). Si se cambia una foto, hay que volver a medir todo eso y las zonas; se midió con recortes de la foto con cuadrícula de coordenadas.
 - La escena tiene tres capas con el mismo encuadre: `svg#foto` (foto y luz), `.capas` (vistas previas en HTML) y `svg#zonas` (polígonos con brillo). `maquetar()` calcula un `viewBox` que llena la pantalla (cover) sin recortar ninguna zona.
 - **Vistas previas en perspectiva:** cada `.capa` tiene un tamaño de diseño fijo (pizarrón 600×900, pantallas 1600×900) y `matrizPerspectiva()` le aplica una homografía (`matrix3d`) para que sus esquinas caigan exactamente sobre la superficie de la foto. El pizarrón usa `mix-blend-mode: multiply` para parecer tinta; el monitor derecho continúa el wallpaper del izquierdo con los iconos de las herramientas.
+- **Ambiente y paralaje:** un velo de color (`#ambiente`) ajusta la foto a la hora real (día, hora dorada, noche) con el amanecer y atardecer de `/api/info`; `?ambiente=dia|dorada|noche` fuerza una fase. Todas las capas van dentro de `#plano`, que se inclina con el mouse o el giroscopio (en iOS tras tocar "Mover con el teléfono"); el paralaje se pausa antes de cada zoom. Detalles en `PERSONALIZAR.md`.
 - Las zonas brillan con la luz cálida del LED (`--led`) en hover/foco; en pantallas táctiles tienen un contorno tenue permanente. Al cargar, cada objeto se ilumina una vez.
 - La "luz apagada" es una sombra radial en el SVG con una máscara que deja fuera las pantallas (emiten su propia luz). No hay foto con la luz apagada.
 - Diseño: cada vista imita su objeto (pizarra blanca con marco, pantalla de laptop, monitores con el wallpaper morado/rosa del dueño, librero con lomos). Fuentes locales en `public/assets/fonts/`: Atkinson Hyperlegible Next (todo) y Kalam (letra de plumón).
@@ -62,7 +63,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 
 ## Datos
 
-Todo lo personal se guarda en la laptop, en `data/jarvis.db` (SQLite, fuera de git; tablas `pendientes`, `notas`, `recordatorios`, `libros`, `ajustes`). Así se ve igual desde la laptop y el iPhone. **Respáldalo** si se va a reinstalar algo.
+Todo lo personal se guarda en la laptop, en `data/jarvis.db` (SQLite, fuera de git; tablas `pendientes`, `notas`, `recordatorios`, `libros`, `ajustes` y, para las Notas de campo de SHParro, `campo_proyectos`, `campo_notas`, `campo_imagenes`). Las fotos de campo son archivos en `data/campo/`. Así se ve igual desde la laptop y el iPhone. **Respalda `data/` completo** (base de datos y fotos) si se va a reinstalar algo.
 
 Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 
@@ -70,7 +71,10 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 |---|---|
 | `/api/pendientes`, `/api/notas`, `/api/recordatorios`, `/api/libros` | CRUD (GET, POST y PATCH/PUT/DELETE por id). |
 | `/api/sistema` | Estado del equipo leído de `/proc` y `/sys` (hwmon `k10temp`/`nvme`, `BAT0`, `ideapad_acpi`, `iw`). |
-| `/api/info` | Clima (Open-Meteo), dólar (Frankfurter) y sismos de México (USGS), con caché de 10–60 min. Ninguno necesita clave. |
+| `/api/info` | Clima (Open-Meteo, con amanecer y atardecer), dólar (Frankfurter) y sismos de México (USGS), con caché de 10–60 min. Ninguno necesita clave. |
+| `/api/campo/proyectos`, `/api/campo/proyectos/{id}/notas`, `/api/campo/notas/{id}` | Notas de campo de SHParro. Los ids los genera el navegador, así una nota hecha sin señal conserva su id al subirse. PUT crea o actualiza. Una nota solo se guarda si sus fotos ya se subieron (si no, 409). |
+| `/api/campo/imagenes/{id}` | PUT con la foto como cuerpo crudo (`Content-Type: image/...`, máx. 25 MB); GET la devuelve. Borrar una nota o proyecto borra sus fotos. |
+| `/api/inegi/tranitrf/descarga`, `/api/inegi/cem/cartas`, `/api/inegi/mdm61/capacidades` | Proxy de INEGI para lo que no permite CORS: ZIP de TRANITRF, catálogo de MDE por carta y GetCapabilities del Mapa Digital v6.1 (caché 6 h). Cada ruta llama a una URL fija y valida sus parámetros. |
 | `/api/ajustes/ubicacion` | PUT `{ciudad}`: cambia la ciudad del clima (geocodificación de Open-Meteo). Por defecto Ciudad de México. |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 

@@ -412,13 +412,15 @@ async def _clima() -> dict:
     r = await client.get("https://api.open-meteo.com/v1/forecast", params={
         "latitude": u["lat"], "longitude": u["lon"], "timezone": "auto",
         "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
-        "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+        "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
         "forecast_days": 1})
     r.raise_for_status()
     d = r.json()
     return {"lugar": u["nombre"], "actual": d["current"],
             "max": d["daily"]["temperature_2m_max"][0], "min": d["daily"]["temperature_2m_min"][0],
-            "lluvia_prob": d["daily"]["precipitation_probability_max"][0]}
+            "lluvia_prob": d["daily"]["precipitation_probability_max"][0],
+            # Hora local del lugar ("2026-12-06T07:05"); la landing ajusta el ambiente del cuarto.
+            "amanecer": d["daily"]["sunrise"][0], "atardecer": d["daily"]["sunset"][0]}
 
 
 async def _cambio() -> dict:
