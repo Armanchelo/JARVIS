@@ -23,6 +23,7 @@ import subprocess
 import time
 from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Literal
 
@@ -854,6 +855,125 @@ async def mdm61_capacidades() -> Response:
         raise
     _cache[clave] = (time.monotonic(), xml)
     return Response(xml, media_type="application/xml")
+
+
+INEGI_RGNA = "https://www.inegi.org.mx/app/geo2/rgna/"
+
+
+def _texto_inegi(contenido: bytes) -> str:
+    """INEGI declara UTF-8 pero varias páginas vienen en Latin-1."""
+    try:
+        return contenido.decode("utf-8")
+    except UnicodeDecodeError:
+        return contenido.decode("cp1252", errors="replace")
+
+
+class _AvisosRgna(HTMLParser):
+    """Viñetas de primer nivel del recuadro de avisos (#infoUsuario) del portal RINEX."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.dentro = False
+        self.profundidad = 0  # <div> abiertos dentro de #infoUsuario
+        self.nivel_ul = 0
+        self.avisos: list[str] = []
+        self.actual: list[str] | None = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "div" and dict(attrs).get("id") == "infoUsuario":
+            self.dentro, self.profundidad = True, 1
+            return
+        if not self.dentro:
+            return
+        if tag == "div":
+            self.profundidad += 1
+        elif tag == "ul":
+            self.nivel_ul += 1
+        elif tag == "li" and self.nivel_ul == 1:
+            self.actual = []
+        elif tag == "li" and self.actual is not None:
+            self.actual.append(" · ")
+
+    def handle_endtag(self, tag):
+        if not self.dentro:
+            return
+        if tag == "div":
+            self.profundidad -= 1
+            self.dentro = self.profundidad > 0
+        elif tag == "ul":
+            self.nivel_ul -= 1
+        elif tag == "li" and self.nivel_ul == 1 and self.actual is not None:
+            texto = re.sub(r"\s+", " ", "".join(self.actual)).strip(" ·")
+            if texto:
+                self.avisos.append(texto)
+            self.actual = None
+
+    def handle_data(self, data):
+        if self.dentro and self.actual is not None:
+            self.actual.append(data)
+
+
+async def _rgna_fechas(est: str) -> list[str]:
+    # FechasEst responde solo dentro de una sesión abierta con llam=init: se usa un cliente propio
+    # para no mezclar la cookie de INEGI con las demás peticiones del servidor.
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True, headers=client.headers) as sesion:
+        try:
+            (await sesion.get(INEGI_RGNA + "start.do", params={"llam": "init"})).raise_for_status()
+            r = await sesion.get(INEGI_RGNA + "start.do", params={"llam": "FechasEst", "est": est})
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise HTTPException(502, "No se pudo consultar el portal RINEX de INEGI.") from e
+    try:
+        lista = r.json()["estacionActual"]["listaFechas"] or []
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(502, "El portal RINEX de INEGI devolvió una respuesta inesperada.") from e
+    fechas = set()
+    for item in lista:
+        try:  # INEGI incluye entradas como "2026-01-00": se descartan las fechas inválidas
+            fechas.add(datetime.strptime(str(item.get("fechaAMD", "")), "%Y-%m-%d").date().isoformat())
+        except ValueError:
+            continue
+    return sorted(fechas)
+
+
+async def _rgna_avisos() -> list[str]:
+    r = await _inegi("GET", INEGI_RGNA)
+    lector = _AvisosRgna()
+    lector.feed(_texto_inegi(r.content))
+    return lector.avisos
+
+
+@app.get("/api/inegi/rgna/estacion/{codigo}")
+async def rgna_estacion(codigo: str) -> dict:
+    """Días con archivos RINEX de una estación de la RGNA y los avisos del portal que la mencionan (caché 1 h)."""
+    est = codigo.upper()
+    if not re.fullmatch(r"[A-Z0-9]{4}", est):
+        raise HTTPException(422, "El código de estación son 4 letras o números.")
+
+    clave = f"rgna-fechas-{est}"
+    if clave in _cache and time.monotonic() - _cache[clave][0] < 3600:
+        fechas = _cache[clave][1]
+    else:
+        try:
+            fechas = await _rgna_fechas(est)
+            _cache[clave] = (time.monotonic(), fechas)
+        except HTTPException:
+            if clave not in _cache:
+                raise
+            fechas = _cache[clave][1]  # INEGI caído: se usa la última copia
+
+    avisos = await _con_cache("rgna-avisos", 3600, _rgna_avisos) or []
+    patron = re.compile(rf"\b{est}\b")
+    return {
+        "estacion": est,
+        "fechas": fechas,
+        "primero": fechas[0] if fechas else None,
+        "ultimo": fechas[-1] if fechas else None,
+        "dias": len(fechas),
+        "avisos": [a for a in avisos if patron.search(a)],
+        "portal": INEGI_RGNA,
+        "consultado": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
 
 
 @app.put("/api/ajustes/ubicacion")
