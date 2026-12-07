@@ -75,7 +75,8 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | `/api/campo/proyectos`, `/api/campo/proyectos/{id}/notas`, `/api/campo/notas/{id}` | Notas de campo de SHParro. Los ids los genera el navegador, así una nota hecha sin señal conserva su id al subirse. PUT crea o actualiza. Una nota solo se guarda si sus fotos ya se subieron (si no, 409). |
 | `/api/campo/imagenes/{id}` | PUT con la foto como cuerpo crudo (`Content-Type: image/...`, máx. 25 MB); GET la devuelve. Borrar una nota o proyecto borra sus fotos. |
 | `/api/inegi/tranitrf/descarga`, `/api/inegi/cem/cartas`, `/api/inegi/mdm61/capacidades` | Proxy de INEGI para lo que no permite CORS: ZIP de TRANITRF, catálogo de MDE por carta y GetCapabilities del Mapa Digital v6.1 (caché 6 h). Cada ruta llama a una URL fija y valida sus parámetros. |
-| `/api/ajustes/ubicacion` | PUT `{ciudad}`: cambia la ciudad del clima (geocodificación de Open-Meteo). Por defecto Ciudad de México. |
+| `/api/ajustes/ubicacion` | GET: ubicación del servidor (nombre, lat, lon). PUT `{ciudad}`: cambia la ciudad del clima (geocodificación de Open-Meteo). Por defecto Ciudad de México. |
+| `/api/espacio/elementos`, `/api/espacio/avisos`, `/api/espacio/clima` | Para "Cielo GNSS" de SHParro: elementos GP de GPS, GLONASS, Galileo y BeiDou (CelesTrak, caché 6 h); estado de GPS y NANU leídos del Operational Advisory de NAVCEN (caché 1 h); clima espacial de NOAA SWPC con un indicador de riesgo para RTK (caché 10 min). Sin red se sirve la última copia. |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 
 Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale.

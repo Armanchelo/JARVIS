@@ -457,6 +457,141 @@ class Ubicacion(BaseModel):
     ciudad: str = Field(min_length=2, max_length=100)
 
 
+@app.get("/api/ajustes/ubicacion")
+def leer_ubicacion() -> dict:
+    """Ubicación del servidor (la ciudad del pizarrón): nombre, lat y lon."""
+    return _ubicacion()
+
+
+# ------------------------------------------------------------ Espacio (GNSS)
+# Datos para la herramienta "Cielo GNSS" de SHParro. Todo es público y sin clave; aquí
+# solo se cachea para respetar los límites de cada fuente y aligerar al teléfono.
+
+CELESTRAK_GP = "https://celestrak.org/NORAD/elements/gp.php"
+GRUPOS_GNSS = {"GPS": "gps-ops", "GLONASS": "glo-ops", "Galileo": "galileo", "BeiDou": "beidou"}
+NAVCEN_OA = "https://www.navcen.uscg.gov/sites/default/files/gps/opsadvisory/current_opsadvisory.oa1"
+SWPC = "https://services.swpc.noaa.gov/products"
+
+
+async def _cache_largo(clave: str, segundos: int, funcion):
+    """Como _con_cache, pero sin red usa la última copia aunque esté vencida y la marca."""
+    valor = await _con_cache(clave, segundos, funcion)
+    if valor is None:
+        raise HTTPException(502, "La fuente no respondió y no hay una copia guardada.")
+    return valor
+
+
+async def _elementos_gnss() -> dict:
+    respuestas = await asyncio.gather(*(client.get(CELESTRAK_GP, params={"GROUP": grupo, "FORMAT": "json"})
+                                        for grupo in GRUPOS_GNSS.values()))
+    sistemas = {}
+    for (sistema, _), r in zip(GRUPOS_GNSS.items(), respuestas):
+        r.raise_for_status()
+        sistemas[sistema] = r.json()
+    return {"actualizado": _ahora(), "fuente": "CelesTrak (GP, OMM JSON)", "sistemas": sistemas}
+
+
+@app.get("/api/espacio/elementos")
+async def espacio_elementos() -> dict:
+    """Elementos orbitales GP de GPS, GLONASS, Galileo y BeiDou (caché de 6 h)."""
+    return await _cache_largo("gnss_elementos", 6 * 3600, _elementos_gnss)
+
+
+def _jday_a_iso(texto: str, anio: int) -> str | None:
+    """'337/1609' (día juliano/hora Zulu) → ISO UTC."""
+    m = re.fullmatch(r"(\d{3})/(\d{2})(\d{2})", texto.strip())
+    if not m:
+        return None
+    inicio = datetime(anio, 1, 1, tzinfo=timezone.utc)
+    return (inicio + timedelta(days=int(m[1]) - 1, hours=int(m[2]), minutes=int(m[3]))).isoformat()
+
+
+def _leer_opsadvisory(texto: str) -> dict:
+    """Lee el GPS Operational Advisory de NAVCEN: PRN activos y avisos (NANU) vigentes."""
+    prns: list[int] = []
+    for linea in texto.splitlines():
+        if re.search(r"BLOCK [IV]+\s*:\s*PRNS", linea):
+            prns += [int(p) for p in re.findall(r"\d+", linea.split("PRNS", 1)[1])]
+    avisos, seccion = [], None
+    secciones = {"A. FORECASTS": "pronostico", "B. ADVISORIES": "vigente", "C. GENERAL": "general"}
+    for linea in texto.splitlines():
+        clave = next((v for k, v in secciones.items() if linea.strip().startswith(k)), None)
+        if clave:
+            seccion = clave
+            continue
+        if linea.strip().startswith("3. REMARKS"):
+            break
+        m = re.match(r"^(\d{7})\s+(\d{6}Z \w{3} \d{4})\s+(\d{1,2})?\s+(\w+)\s+(.*)$", linea.strip())
+        if not seccion or not m:
+            continue
+        nanu, fecha_msg, prn, tipo, resumen = m.groups()
+        anio = int(fecha_msg[-4:])
+        partes = [p for p in re.split(r"\s*-\s*", resumen.strip()) if p and p != "/"]
+        inicio = _jday_a_iso(partes[0], anio) if partes else None
+        fin = _jday_a_iso(partes[1], anio) if len(partes) > 1 else None
+        if inicio and fin and fin < inicio:  # el evento cruza el fin de año
+            fin = _jday_a_iso(partes[1], anio + 1)
+        avisos.append({"nanu": nanu, "fecha_mensaje": fecha_msg, "prn": int(prn) if prn else None,
+                       "tipo": tipo, "inicio": inicio, "fin": fin, "seccion": seccion})
+    ahora = datetime.now(timezone.utc).isoformat()
+    fuera = sorted({a["prn"] for a in avisos if a["prn"] and a["tipo"].startswith(("UNUS", "FCSTDV", "FCSTMX", "FCSTEXTD", "DECOM"))
+                    and (a["inicio"] or "") <= ahora and (not a["fin"] or a["fin"] >= ahora)})
+    return {"prns_activos": sorted(set(prns)), "avisos": avisos, "fuera_de_servicio": fuera}
+
+
+async def _avisos_gps() -> dict:
+    r = await client.get(NAVCEN_OA)
+    r.raise_for_status()
+    return {"actualizado": _ahora(), "fuente": "NAVCEN (USCG), GPS Operational Advisory"} | _leer_opsadvisory(r.text)
+
+
+@app.get("/api/espacio/avisos")
+async def espacio_avisos() -> dict:
+    """Estado de la constelación GPS y NANU vigentes (caché de 1 h)."""
+    return await _cache_largo("gnss_avisos", 3600, _avisos_gps)
+
+
+def _riesgo_rtk(kp_max: float) -> dict:
+    """Guía orientativa basada en las escalas G de NOAA."""
+    if kp_max >= 7:
+        return {"nivel": "alto", "texto": "Tormenta geomagnética fuerte (G3 o más): el RTK puede fallar o perder la solución fija."}
+    if kp_max >= 5:
+        return {"nivel": "medio", "texto": "Tormenta geomagnética (G1–G2): posibles saltos y fijaciones lentas en RTK."}
+    if kp_max >= 4:
+        return {"nivel": "moderado", "texto": "Actividad geomagnética elevada: vigila la calidad de la solución."}
+    return {"nivel": "bajo", "texto": "Condiciones geomagnéticas tranquilas para GNSS."}
+
+
+async def _clima_espacial() -> dict:
+    kp, pronostico, escalas, viento, campo, alertas = await asyncio.gather(*(client.get(f"{SWPC}/{ruta}") for ruta in (
+        "noaa-planetary-k-index.json", "noaa-planetary-k-index-forecast.json", "noaa-scales.json",
+        "summary/solar-wind-speed.json", "summary/solar-wind-mag-field.json", "alerts.json")))
+    for r in (kp, pronostico, escalas, viento, campo, alertas):
+        r.raise_for_status()
+    observado = [{"hora": f'{x["time_tag"]}Z', "kp": float(x["Kp"])} for x in kp.json()][-24:]
+    futuro = [{"hora": f'{x["time_tag"]}Z', "kp": float(x["kp"]), "tipo": x["observed"]}
+              for x in pronostico.json() if x.get("observed") != "observed"]
+    ahora = datetime.now(timezone.utc).isoformat()
+    proximas_24 = [x["kp"] for x in futuro if x["hora"] >= ahora][:8]
+    kp_max = max([observado[-1]["kp"] if observado else 0, *proximas_24])
+    hace_un_dia = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
+    return {
+        "actualizado": _ahora(), "fuente": "NOAA SWPC",
+        "kp": observado, "kp_pronostico": futuro,
+        "escalas": escalas.json(),
+        "viento_solar": viento.json()[0] | campo.json()[0],
+        "alertas": [{"producto": a["product_id"], "emitida": a["issue_datetime"], "mensaje": a["message"][:600]}
+                    for a in alertas.json() if a["issue_datetime"] >= hace_un_dia][:6],
+        "riesgo_rtk": _riesgo_rtk(kp_max) | {"kp_max_24h": kp_max},
+    }
+
+
+@app.get("/api/espacio/clima")
+async def espacio_clima() -> dict:
+    """Clima espacial de NOAA SWPC: Kp, pronóstico, escalas, viento solar y alertas (caché de 10 min)."""
+    return await _cache_largo("espacio_clima", 600, _clima_espacial)
+
+
 # ------------------------------------------------------------ Notas de campo
 # Datos de la herramienta "Notas de campo" de SHParro, para verlos desde cualquier
 # dispositivo. Los ids los genera el navegador (p. ej. "note-<uuid>"), así una nota
