@@ -481,14 +481,54 @@ async def _cache_largo(clave: str, segundos: int, funcion):
     return valor
 
 
+IGS_METADATOS = "https://files.igs.org/pub/station/general/igs_satellite_metadata.snx"
+
+
+def _sinex_fecha(texto: str) -> datetime | None:
+    """'2026:340:43200' (año:día:segundos) → datetime UTC; '0000:000:00000' → None (sin fin)."""
+    anio, dia, seg = (int(x) for x in texto.split(":"))
+    if anio == 0:
+        return None
+    return datetime(anio, 1, 1, tzinfo=timezone.utc) + timedelta(days=dia - 1, seconds=seg)
+
+
+def _prn_por_norad(texto: str) -> dict[int, str]:
+    """Del metadato IGS: número de catálogo NORAD → PRN vigente (G05, R12, E11, C23…)."""
+    norad_por_svn, prn_por_svn, bloque = {}, {}, None
+    ahora = datetime.now(timezone.utc)
+    for linea in texto.splitlines():
+        if linea.startswith("+"):
+            bloque = linea[1:].strip()
+            continue
+        if linea.startswith(("-", "*")) or not linea.strip():
+            continue
+        partes = linea.split()
+        if bloque == "SATELLITE/IDENTIFIER" and len(partes) >= 3 and partes[2].isdigit():
+            norad_por_svn[partes[0]] = int(partes[2])
+        elif bloque == "SATELLITE/PRN" and len(partes) >= 4:
+            desde, hasta = _sinex_fecha(partes[1]), _sinex_fecha(partes[2])
+            if desde and desde <= ahora and (hasta is None or hasta > ahora):
+                prn_por_svn[partes[0]] = partes[3]
+    return {norad_por_svn[svn]: prn for svn, prn in prn_por_svn.items() if svn in norad_por_svn}
+
+
+async def _metadatos_igs() -> dict[int, str]:
+    r = await client.get(IGS_METADATOS)
+    r.raise_for_status()
+    return _prn_por_norad(r.text)
+
+
 async def _elementos_gnss() -> dict:
     respuestas = await asyncio.gather(*(client.get(CELESTRAK_GP, params={"GROUP": grupo, "FORMAT": "json"})
                                         for grupo in GRUPOS_GNSS.values()))
+    prns = await _con_cache("igs_prn", 24 * 3600, _metadatos_igs) or {}
     sistemas = {}
     for (sistema, _), r in zip(GRUPOS_GNSS.items(), respuestas):
         r.raise_for_status()
-        sistemas[sistema] = r.json()
-    return {"actualizado": _ahora(), "fuente": "CelesTrak (GP, OMM JSON)", "sistemas": sistemas}
+        # PRN vigente según el IGS (en GLONASS es el número de slot); None si no aparece.
+        sistemas[sistema] = [e | {"PRN": prns.get(int(e["NORAD_CAT_ID"]))} for e in r.json()]
+    return {"actualizado": _ahora(), "fuente": "CelesTrak (GP, OMM JSON); PRN: metadatos de satélites del IGS",
+            "sistemas": sistemas}
 
 
 @app.get("/api/espacio/elementos")
