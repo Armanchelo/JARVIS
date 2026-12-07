@@ -14,7 +14,9 @@ Las claves de servicios externos van en api/.env (ver .env.example).
 """
 
 import asyncio
+import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -26,10 +28,12 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 RAIZ = Path(__file__).resolve().parent.parent
 DB_PATH = RAIZ / "data" / "jarvis.db"
+CAMPO_DIR = RAIZ / "data" / "campo"  # fotos de las Notas de campo de SHParro
 
 # Un cliente compartido: reutiliza conexiones y gasta menos memoria.
 client = httpx.AsyncClient(timeout=15.0, follow_redirects=True,
@@ -54,6 +58,17 @@ CREATE TABLE IF NOT EXISTS libros (
     estado TEXT NOT NULL DEFAULT 'por-leer', notas TEXT NOT NULL DEFAULT '',
     actualizado TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS campo_proyectos (
+    id TEXT PRIMARY KEY, nombre TEXT NOT NULL,
+    creado TEXT NOT NULL, actualizado TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS campo_notas (
+    id TEXT PRIMARY KEY, proyecto_id TEXT NOT NULL, titulo TEXT NOT NULL,
+    descripcion TEXT NOT NULL DEFAULT '', categoria TEXT NOT NULL,
+    imagenes TEXT NOT NULL DEFAULT '[]', creado TEXT NOT NULL, actualizado TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS campo_notas_proyecto ON campo_notas (proyecto_id);
+CREATE TABLE IF NOT EXISTS campo_imagenes (
+    id TEXT PRIMARY KEY, tipo TEXT NOT NULL, bytes INTEGER NOT NULL,
+    creado TEXT NOT NULL DEFAULT (datetime('now')));
 """
 
 
@@ -93,6 +108,7 @@ def exigir(cambiadas: int) -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     DB_PATH.parent.mkdir(exist_ok=True)
+    CAMPO_DIR.mkdir(exist_ok=True)
     with closing(db()) as con, con:
         con.executescript(ESQUEMA)
     yield
@@ -437,6 +453,168 @@ async def info() -> dict:
 
 class Ubicacion(BaseModel):
     ciudad: str = Field(min_length=2, max_length=100)
+
+
+# ------------------------------------------------------------ Notas de campo
+# Datos de la herramienta "Notas de campo" de SHParro, para verlos desde cualquier
+# dispositivo. Los ids los genera el navegador (p. ej. "note-<uuid>"), así una nota
+# creada sin conexión conserva su id al subirse. Las fotos se guardan como archivos en
+# data/campo/<id>; su metadata (nombre y ubicación) va dentro de cada nota.
+
+ID_CAMPO = r"^[A-Za-z0-9_-]{1,100}$"
+MAX_FOTO = 25 * 1024 * 1024
+CategoriaCampo = Literal["Reporte", "Inspección", "Evidencia", "Hallazgo", "Otro"]
+
+
+class UbicacionFoto(BaseModel):
+    latitude: str = Field(max_length=20)
+    longitude: str = Field(max_length=20)
+    accuracy: int | None = None
+
+
+class ImagenCampo(BaseModel):
+    id: str = Field(pattern=ID_CAMPO)
+    nombre: str = Field(max_length=255)
+    ubicacion: UbicacionFoto | None = None
+
+
+class ProyectoCampo(BaseModel):
+    nombre: str = Field(min_length=2, max_length=80)
+    creado: datetime | None = None
+
+
+class NotaCampo(BaseModel):
+    proyecto_id: str = Field(pattern=ID_CAMPO)
+    titulo: str = Field(min_length=1, max_length=100)
+    descripcion: str = Field("", max_length=1000)
+    categoria: CategoriaCampo = "Reporte"
+    creado: datetime | None = None
+    imagenes: list[ImagenCampo] = Field(min_length=1, max_length=200)
+
+
+def _ahora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _iso(valor: datetime | None) -> str:
+    return (valor or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+
+
+def _validar_id(id_: str) -> str:
+    if not re.fullmatch(ID_CAMPO, id_):
+        raise HTTPException(422, "Identificador no válido.")
+    return id_
+
+
+def _nota_dict(fila: dict) -> dict:
+    return fila | {"imagenes": json.loads(fila["imagenes"])}
+
+
+def _borrar_fotos(ids: set[str]) -> None:
+    for id_ in ids:
+        (CAMPO_DIR / id_).unlink(missing_ok=True)
+        ejecutar("DELETE FROM campo_imagenes WHERE id = ?", (id_,))
+
+
+def _fotos_de(notas: list[dict]) -> set[str]:
+    return {img["id"] for n in notas for img in json.loads(n["imagenes"])}
+
+
+@app.get("/api/campo/proyectos")
+def listar_proyectos_campo() -> list[dict]:
+    return filas("SELECT p.*, (SELECT COUNT(*) FROM campo_notas n WHERE n.proyecto_id = p.id) AS notas "
+                 "FROM campo_proyectos p ORDER BY p.creado")
+
+
+@app.put("/api/campo/proyectos/{id_}")
+def guardar_proyecto_campo(id_: str, p: ProyectoCampo) -> dict:
+    _validar_id(id_)
+    ejecutar("INSERT INTO campo_proyectos (id, nombre, creado, actualizado) VALUES (?, ?, ?, ?) "
+             "ON CONFLICT(id) DO UPDATE SET nombre = excluded.nombre, actualizado = excluded.actualizado",
+             (id_, p.nombre.strip(), _iso(p.creado), _ahora()))
+    return filas("SELECT * FROM campo_proyectos WHERE id = ?", (id_,))[0]
+
+
+@app.delete("/api/campo/proyectos/{id_}", status_code=204)
+def borrar_proyecto_campo(id_: str) -> None:
+    _validar_id(id_)
+    notas = filas("SELECT imagenes FROM campo_notas WHERE proyecto_id = ?", (id_,))
+    exigir(ejecutar("DELETE FROM campo_proyectos WHERE id = ?", (id_,)))
+    ejecutar("DELETE FROM campo_notas WHERE proyecto_id = ?", (id_,))
+    _borrar_fotos(_fotos_de(notas))
+
+
+@app.get("/api/campo/proyectos/{id_}/notas")
+def listar_notas_campo(id_: str) -> list[dict]:
+    _validar_id(id_)
+    return [_nota_dict(n) for n in filas(
+        "SELECT * FROM campo_notas WHERE proyecto_id = ? ORDER BY creado DESC", (id_,))]
+
+
+@app.put("/api/campo/notas/{id_}")
+def guardar_nota_campo(id_: str, n: NotaCampo) -> dict:
+    _validar_id(id_)
+    if not filas("SELECT 1 FROM campo_proyectos WHERE id = ?", (n.proyecto_id,)):
+        raise HTTPException(404, "El proyecto de la nota no existe.")
+    ids = [img.id for img in n.imagenes]
+    subidas = {r["id"] for r in filas(
+        f"SELECT id FROM campo_imagenes WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))}
+    if faltan := [i for i in ids if i not in subidas]:
+        raise HTTPException(409, "Falta subir 1 foto." if len(faltan) == 1 else f"Faltan {len(faltan)} fotos por subir.")
+    anterior = filas("SELECT imagenes FROM campo_notas WHERE id = ?", (id_,))
+    imagenes = json.dumps([img.model_dump() for img in n.imagenes], ensure_ascii=False)
+    ejecutar("INSERT INTO campo_notas (id, proyecto_id, titulo, descripcion, categoria, imagenes, creado, actualizado) "
+             "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET proyecto_id = excluded.proyecto_id, "
+             "titulo = excluded.titulo, descripcion = excluded.descripcion, categoria = excluded.categoria, "
+             "imagenes = excluded.imagenes, actualizado = excluded.actualizado",
+             (id_, n.proyecto_id, n.titulo.strip(), n.descripcion.strip(), n.categoria, imagenes,
+              _iso(n.creado), _ahora()))
+    _borrar_fotos(_fotos_de(anterior) - set(ids))  # fotos quitadas al editar
+    return _nota_dict(filas("SELECT * FROM campo_notas WHERE id = ?", (id_,))[0])
+
+
+@app.delete("/api/campo/notas/{id_}", status_code=204)
+def borrar_nota_campo(id_: str) -> None:
+    _validar_id(id_)
+    nota = filas("SELECT imagenes FROM campo_notas WHERE id = ?", (id_,))
+    exigir(ejecutar("DELETE FROM campo_notas WHERE id = ?", (id_,)))
+    _borrar_fotos(_fotos_de(nota))
+
+
+@app.put("/api/campo/imagenes/{id_}", status_code=204)
+async def subir_foto_campo(id_: str, request: Request) -> None:
+    """Sube una foto como cuerpo crudo de la petición (Content-Type: image/...)."""
+    _validar_id(id_)
+    tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if not tipo.startswith("image/"):
+        raise HTTPException(415, "Solo se aceptan imágenes.")
+    destino = CAMPO_DIR / id_
+    temporal = destino.with_suffix(".subiendo")
+    total = 0
+    try:
+        with temporal.open("wb") as archivo:
+            async for trozo in request.stream():
+                total += len(trozo)
+                if total > MAX_FOTO:
+                    raise HTTPException(413, "La foto supera 25 MB.")
+                archivo.write(trozo)
+        if not total:
+            raise HTTPException(400, "La foto llegó vacía.")
+        temporal.replace(destino)
+    finally:
+        temporal.unlink(missing_ok=True)
+    ejecutar("INSERT INTO campo_imagenes (id, tipo, bytes) VALUES (?, ?, ?) "
+             "ON CONFLICT(id) DO UPDATE SET tipo = excluded.tipo, bytes = excluded.bytes", (id_, tipo, total))
+
+
+@app.get("/api/campo/imagenes/{id_}")
+def leer_foto_campo(id_: str) -> FileResponse:
+    _validar_id(id_)
+    r = filas("SELECT tipo FROM campo_imagenes WHERE id = ?", (id_,))
+    if not r or not (CAMPO_DIR / id_).exists():
+        raise HTTPException(404, "No existe esa foto.")
+    return FileResponse(CAMPO_DIR / id_, media_type=r[0]["tipo"],
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 # ------------------------------------------------------------ INEGI (proxy)
