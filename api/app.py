@@ -981,12 +981,16 @@ async def rgna_estacion(codigo: str) -> dict:
 # Imita el flujo de "RPP Downloader.py": login, consultaInmuebles por folio real,
 # PDF del agregado y PDF de la inscripción. NO replica el barrido de "main.py".
 
-RPP_BASE = "https://srppn.chihuahua.gob.mx/rpp/WebAPI/Servicios"
+# El RPP migró de /rpp/ a /pruebas/ (en pruebas en diciembre de 2026). La base se puede cambiar sin
+# tocar código con RPP_BASE en api/.env (p. ej. .../pruebas/WebAPI/Servicios) cuando se estabilice.
+RPP_BASE = os.environ.get("RPP_BASE", "https://srppn.chihuahua.gob.mx/rpp/WebAPI/Servicios").rstrip("/")
+RPP_ORIGEN = "https://" + RPP_BASE.split("/")[2]
+RPP_APP = RPP_BASE.replace("/WebAPI/Servicios", "/rppapp/")  # para Referer, coherente con la base
 RPP_HEADERS = {
     "Accept": "application/json;",
     "Accept-Language": "es-MX,es;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Origin": "https://srppn.chihuahua.gob.mx",
-    "Referer": "https://srppn.chihuahua.gob.mx/rpp/rppapp/",
+    "Origin": RPP_ORIGEN,
+    "Referer": RPP_APP,
     "Sec-Fetch-Dest": "empty",
     "Sec-Fetch-Mode": "cors",
     "Sec-Fetch-Site": "same-origin",
