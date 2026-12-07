@@ -976,6 +976,162 @@ async def rgna_estacion(codigo: str) -> dict:
     }
 
 
+# ------------------------------------------------- RPP Chihuahua (escrituras)
+# Visor de un predio a la vez del Registro Público de la Propiedad de Chihuahua.
+# Imita el flujo de "RPP Downloader.py": login, consultaInmuebles por folio real,
+# PDF del agregado y PDF de la inscripción. NO replica el barrido de "main.py".
+
+RPP_BASE = "https://srppn.chihuahua.gob.mx/rpp/WebAPI/Servicios"
+RPP_HEADERS = {
+    "Accept": "application/json;",
+    "Accept-Language": "es-MX,es;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Origin": "https://srppn.chihuahua.gob.mx",
+    "Referer": "https://srppn.chihuahua.gob.mx/rpp/rppapp/",
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-origin",
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 Edg/147.0.0.0"),
+    "X-Requested-With": "XMLHttpRequest",
+}
+# "RPP Downloader.py" usa requests, que conserva este Content-Type de la sesión en los POST (json=).
+RPP_JSON_CT = "application/json; charset=UTF-8;odata=verbose"
+# Blobs fijos del login, tomados de "RPP Downloader.py" (coinciden con web/app.js). No son secretos:
+# el usuario escribe su usuario y contraseña; estos acompañan la petición tal como lo hace el portal.
+RPP_LOGIN_FIJO = {
+    "passwordCifrada": "/kmAIQrxUiWFtYFP3MV7sw==",
+    "keyCifrada": ("jdsIfns6KjUsqQbRPxUozNIbMlElm5kvzshyPMjOLYTdFyoIAZS2F7TzgVxdoZnAu+ZwDMnv2fHLAPPXjYXfReqpzHN"
+                   "tB7mV+8OXXrfdSTThb4a5g+GtKSvHrG0vd6MaNnf0ZlWGBXgfNxqxKEl7Suwsf7YDIWPfujkfiIGNVKtXfenVyynUCB"
+                   "wammXJdqVSExg80xX3ypSi50tpgh08juqiJXrvSWmPhTXM0Iat+u564VbzkztNMCOIBYm99NtfGfoUa0pcweVElzdAbv"
+                   "UGukeDNH8etTtDatETiCi9ozPQRFOL/v+3SpO40/wuXMW/T3Hq5Azw19pLjCZDUWcW9w=="),
+    "iv": "Pkb2wx0Ci7MC8fWoWiSKEQ==",
+    "origen": "",
+}
+
+_rpp_sesion: httpx.AsyncClient | None = None
+_rpp_lock = asyncio.Lock()
+
+
+class RppLogin(BaseModel):
+    usuario: str = Field(min_length=1, max_length=60)
+    password: str = Field(min_length=1, max_length=120)
+
+
+def _rpp_json(r: httpx.Response):
+    """El servicio declara UTF-8 pero envía Latin-1 (p. ej. 'M²'); se decodifica igual que el portal de INEGI."""
+    try:
+        return json.loads(_texto_inegi(r.content))
+    except ValueError as e:
+        raise HTTPException(502, "El RPP devolvió una respuesta que no es JSON.") from e
+
+
+async def _rpp_pedir(metodo: str, ruta: str, **kwargs) -> httpx.Response:
+    """Petición en la sesión abierta. 401 si no hay sesión o el RPP la rechazó; 502 si no se pudo conectar."""
+    if _rpp_sesion is None:
+        raise HTTPException(401, "No hay sesión con el RPP. Inicia sesión.")
+    try:
+        r = await _rpp_sesion.request(metodo, RPP_BASE + ruta, **kwargs)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "No se pudo conectar con el RPP. Intenta de nuevo en unos minutos.") from e
+    if r.status_code in (401, 403):
+        raise HTTPException(401, "La sesión con el RPP caducó. Inicia sesión otra vez.")
+    if r.status_code != 200:
+        raise HTTPException(502, f"El RPP respondió {r.status_code}.")
+    return r
+
+
+@app.post("/api/rpp/login")
+async def rpp_login(datos: RppLogin) -> dict:
+    """Abre sesión en el RPP con el usuario y la contraseña del formulario. No se guarda la contraseña."""
+    global _rpp_sesion
+    async with _rpp_lock:
+        if _rpp_sesion is not None:
+            await _rpp_sesion.aclose()
+            _rpp_sesion = None
+        sesion = httpx.AsyncClient(timeout=60.0, follow_redirects=True, headers=RPP_HEADERS)
+        try:
+            cuerpo = json.dumps({**RPP_LOGIN_FIJO, "userName": datos.usuario, "password": datos.password})
+            r = await sesion.post(RPP_BASE + "/AdmonUsuarios/Autentifica",
+                                  content=cuerpo, headers={"Content-Type": RPP_JSON_CT})
+        except httpx.HTTPError as e:
+            await sesion.aclose()
+            raise HTTPException(502, "No se pudo conectar con el RPP.") from e
+        datos_login = {}
+        try:
+            datos_login = _rpp_json(r)
+        except HTTPException:
+            pass  # algunos login responden texto; vale el código y la cookie
+        if r.status_code != 200 or datos_login.get("IsError") or datos_login.get("success") is False:
+            await sesion.aclose()
+            mensaje = datos_login.get("ErrMessage") or "El RPP rechazó el inicio de sesión. Revisa tus datos."
+            raise HTTPException(401, mensaje)
+        _rpp_sesion = sesion
+        return {"ok": True}
+
+
+@app.post("/api/rpp/logout")
+async def rpp_logout() -> dict:
+    global _rpp_sesion
+    async with _rpp_lock:
+        if _rpp_sesion is not None:
+            await _rpp_sesion.aclose()
+            _rpp_sesion = None
+    return {"ok": True}
+
+
+def _rpp_params_inmueble(folio: str) -> dict:
+    # Mismos parámetros que "RPP Downloader.py": casi todos vacíos, búsqueda por folio real vigente.
+    vacios = ("OFICINA MUNICIPIO LOCALIDAD COLONIA CALLE NO_INT NO_EXT TIPOCLAVE CLAVECAT SECTOR ZONA CUADRA "
+              "MANZANA LOTE EXTENSION REGIMEN NOMBRE PATERNO MATERNO CURP RFC NOMBREMOR FOLIO DISTRITO LETRA "
+              "INSCRIPCION LIBRO SECCION HISTORICO ESTADO_CR REGION_CR MUNICIPIO_CR ZONA_CR LOCALIDAD_CR "
+              "SECTOR_CR MANZANA_CR PREDIO_CR EDIFICIO_CR UNIDAD_CR TIPO_P MUNICIPIO_ID LOCALIDAD_ID "
+              "FRACCIONAMIENTO LATITUD LONGITUD").split()
+    return {**{clave: "" for clave in vacios}, "_dc": str(int(time.time() * 1000)), "BUSCAR": "F",
+            "FOLIOREAL": folio, "CLASE_ID": 0, "limit": 5, "tab": "I", "VIGENTE": "S", "page": 1, "start": 0}
+
+
+@app.get("/api/rpp/inmueble")
+async def rpp_inmueble(folio: str = Query(pattern=r"^\d{1,12}$")) -> dict:
+    """Datos del inmueble por folio real. 404 si no existe; 401 si no hay sesión."""
+    r = await _rpp_pedir("GET", "/ConsultaAvanzada/consultaInmuebles", params=_rpp_params_inmueble(folio))
+    datos = _rpp_json(r).get("Datos") or []
+    if not datos:
+        raise HTTPException(404, f"No se encontró el folio real {folio}.")
+    info = datos[0]
+    try:
+        info["PARTIDA"] = int(info["PARTIDA"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise HTTPException(502, "El RPP no devolvió la partida del inmueble.") from e
+    return info
+
+
+def _pdf(contenido: bytes, nombre: str) -> Response:
+    if not contenido[:5].startswith(b"%PDF"):
+        raise HTTPException(502, "El RPP no devolvió un PDF.")
+    return Response(contenido, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{nombre}"'})
+
+
+@app.get("/api/rpp/agregado")
+async def rpp_agregado(partida: int = Query(ge=1)) -> Response:
+    """PDF del agregado de una partida."""
+    r = await _rpp_pedir("GET", "/CopiasCertificadas/ObtenerAgregadoPorPartida", params={"partida": partida})
+    return _pdf(r.content, f"agregado-{partida}.pdf")
+
+
+@app.get("/api/rpp/inscripcion")
+async def rpp_inscripcion(partida: int = Query(ge=1)) -> Response:
+    """PDF de la inscripción: busca el documento de la partida y lo devuelve."""
+    r = await _rpp_pedir("POST", "/Reportes/obtenerInscripcionesPart",
+                         content=json.dumps({"PARTIDA": partida}), headers={"Content-Type": RPP_JSON_CT})
+    datos = _rpp_json(r).get("Datos") or []
+    doc_id = datos[0].get("DOC_TRAMITE_ID") if datos else None
+    if not doc_id:
+        raise HTTPException(404, "La partida no tiene inscripción disponible.")
+    pdf = await _rpp_pedir("GET", "/Reportes/ObtenerDocumentoPorId", params={"DOC_TRAMITE_ID": int(doc_id)})
+    return _pdf(pdf.content, f"inscripcion-{partida}.pdf")
+
+
 @app.put("/api/ajustes/ubicacion")
 async def cambiar_ubicacion(u: Ubicacion) -> dict:
     r = await client.get("https://geocoding-api.open-meteo.com/v1/search",
