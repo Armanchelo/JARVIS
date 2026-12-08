@@ -28,8 +28,9 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
+from urllib.parse import urlparse
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -836,6 +837,61 @@ async def cem_cartas(c: CartaConsulta) -> list:
     except ValueError as e:
         raise HTTPException(502, "INEGI devolvió una respuesta que no es JSON.") from e
     return datos if isinstance(datos, list) else []
+
+
+MAX_LIDAR_BYTES = 60 * 1024 * 1024  # tope de descarga (RAM escasa); el _b.zip de 5 m ronda 5 MB
+
+
+@app.get("/api/inegi/cem/lidar")
+async def cem_lidar(
+    clave: str = Query(pattern=r"^[A-Za-z0-9]{3,12}$"),
+    resolucion: Literal["5", "1.5"] = "5",
+    modelo: Literal["S", "T"] = "S",
+) -> StreamingResponse:
+    """ZIP BIL (_b.zip) de una carta LiDAR del CEM, en stream para el visor de SHParro.
+
+    INEGI no permite CORS en estos archivos. La URL NO viene del cliente: se arma desde el
+    catálogo oficial (misma consulta que /cartas) y se valida host, ruta y sufijo para evitar
+    SSRF; no se siguen redirecciones a otros hosts y se corta si excede el tamaño permitido.
+    """
+    r = await _inegi("POST", INEGI_CARTAS, data={"res": resolucion, "mod": modelo, "cve": clave.upper()})
+    try:
+        registros = r.json()
+    except ValueError as e:
+        raise HTTPException(502, "INEGI devolvió una respuesta que no es JSON.") from e
+    if not isinstance(registros, list) or not registros:
+        raise HTTPException(404, f"No se encontró la carta {clave.upper()} en el catálogo.")
+    url = str(registros[0].get("url_descarga") or "") + "_b.zip"
+    u = urlparse(url)
+    if u.scheme != "https" or u.netloc != "www.inegi.org.mx" or "/1_10_000/lidar/" not in u.path or not u.path.endswith("_b.zip"):
+        raise HTTPException(502, "La URL del archivo de INEGI no es válida.")
+    try:
+        resp = await client.send(client.build_request("GET", url, timeout=120.0), stream=True, follow_redirects=False)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "No se pudo descargar el archivo de INEGI.") from e
+    if resp.status_code != 200:
+        await resp.aclose()
+        raise HTTPException(502, f"INEGI respondió {resp.status_code} al pedir el archivo.")
+    largo = resp.headers.get("content-length")
+    if largo and int(largo) > MAX_LIDAR_BYTES:
+        await resp.aclose()
+        raise HTTPException(502, "El archivo excede el tamaño permitido.")
+
+    async def cuerpo():
+        enviado = 0
+        try:
+            async for trozo in resp.aiter_bytes():
+                enviado += len(trozo)
+                if enviado > MAX_LIDAR_BYTES:
+                    break  # se corta: el ZIP quedará incompleto, pero no se desborda la memoria
+                yield trozo
+        finally:
+            await resp.aclose()
+
+    return StreamingResponse(
+        cuerpo(), media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{clave.upper()}_b.zip"'},
+    )
 
 
 @app.get("/api/inegi/mdm61/capacidades")
