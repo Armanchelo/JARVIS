@@ -22,7 +22,7 @@
 	handle_path /shparro/* {
 		root * {$HOME}/Projects/SHParro
 		# No publicar archivos internos del proyecto.
-		@interno path /.git /.git/* /docs /docs/* /development.txt /README.md /*/README.md /*/*/README.md
+		@interno path /.git /.git/* /docs /docs/* /development.txt /README.md /*/README.md /*/*/README.md /CLAUDE.md
 		respond @interno 404
 		file_server
 	}
