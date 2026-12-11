@@ -32,7 +32,7 @@ Los proyectos **no se copian dentro de JARVIS**: se quedan en su carpeta (cada u
 
 | Ruta | Carpeta | Notas |
 |---|---|---|
-| `/shparro/` | `~/Projects/SHParro` | Se ocultan `.git`, `docs/`, `development.txt` y `README.md`. SHParro detecta la API (`/api/salud`) y la usa para lo que INEGI bloquea por CORS (`/api/inegi/...`) y para guardar sus Notas de campo (`/api/campo/...`). Abierto por separado, funciona sin la API. |
+| `/shparro/` | `~/Projects/SHParro` | Se ocultan `.git`, `docs/`, `development.txt`, `README.md` y `CLAUDE.md`. SHParro detecta la API (`/api/salud`) y la usa para lo que INEGI bloquea por CORS (`/api/inegi/...`) y para guardar sus Notas de campo (`/api/campo/...`). Abierto por separado, funciona sin la API. |
 
 Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `systemctl --user reload jarvis-web`, y añadirlo a `public/herramientas.json`. SHParro no va en ese archivo: el monitor izquierdo lo lee de `/shparro/tools.json`.
 
