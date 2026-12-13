@@ -14,6 +14,7 @@ Las claves de servicios externos van en api/.env (ver .env.example).
 """
 
 import asyncio
+import gzip
 import json
 import os
 import re
@@ -22,7 +23,7 @@ import sqlite3
 import subprocess
 import time
 from contextlib import asynccontextmanager, closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Literal
@@ -634,6 +635,39 @@ async def espacio_clima() -> dict:
     return await _cache_largo("espacio_clima", 600, _clima_espacial)
 
 
+GIBS = "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi"
+TIERRA = {"base": "BlueMarble_ShadedRelief_Bathymetry", "diaria": "VIIRS_NOAA20_CorrectedReflectance_TrueColor"}
+
+
+@app.get("/api/espacio/tierra/{capa}")
+async def espacio_tierra(capa: Literal["base", "diaria"], fecha: date | None = None) -> Response:
+    """Imagen de la Tierra de NASA GIBS para el globo: `base` es fija; `diaria` pide la fecha.
+
+    GIBS manda no-store, así que el navegador la bajaría en cada visita. Aquí sí se puede guardar:
+    la URL cambia con la fecha, por eso cada una es inmutable.
+    """
+    if (capa == "diaria") != (fecha is not None):
+        raise HTTPException(422, "La fecha va solo con la imagen diaria.")
+
+    async def pedir() -> bytes:
+        params = {"SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.1.1", "SRS": "EPSG:4326",
+                  "BBOX": "-180,-90,180,90", "WIDTH": "2048", "HEIGHT": "1024", "FORMAT": "image/jpeg",
+                  "LAYERS": TIERRA[capa]}
+        r = await client.get(GIBS, params=params | ({"TIME": fecha.isoformat()} if fecha else {}), timeout=60.0)
+        r.raise_for_status()
+        if not r.content.startswith(b"\xff\xd8"):  # GIBS puede responder 200 con un XML de error
+            raise ValueError("GIBS no devolvió un JPEG")
+        return r.content
+
+    clave = f"tierra-{capa}-{fecha}"
+    jpeg = await _cache_largo(clave, 30 * 86400, pedir)
+    if fecha:  # en memoria solo queda la última diaria
+        for vieja in [k for k in _cache if k.startswith("tierra-diaria-") and k != clave]:
+            _cache.pop(vieja, None)
+    return Response(jpeg, media_type="image/jpeg", headers={
+        "Cache-Control": f"private, max-age={2 * 86400 if fecha else 31536000}, immutable"})
+
+
 # ------------------------------------------------------------ Notas de campo
 # Datos de la herramienta "Notas de campo" de SHParro, para verlos desde cualquier
 # dispositivo. Los ids los genera el navegador (p. ej. "note-<uuid>"), así una nota
@@ -839,6 +873,33 @@ async def cem_cartas(c: CartaConsulta) -> list:
     return datos if isinstance(datos, list) else []
 
 
+INEGI_CEM_WCS = "https://gaia.inegi.org.mx/geoserver/cem30_workespace/wcs"  # "workespace": así lo escribe INEGI
+NUMERO = r"-?\d{1,9}(\.\d{1,3})?"
+
+
+@app.get("/api/inegi/cem/relieve")
+async def cem_relieve(
+    bbox: str = Query(pattern=rf"^{NUMERO}(,{NUMERO}){{3}}$"),
+    ancho: int = Query(ge=2, le=2048),
+    alto: int = Query(ge=2, le=2048),
+    resolucion: Literal["15", "30", "60", "90", "120"] = "30",
+) -> Response:
+    """GeoTIFF del relieve nacional (WCS, EPSG:3857), comprimido con gzip.
+
+    INEGI sí permite CORS aquí, pero lo manda sin comprimir; pasa por JARVIS para gastar menos datos.
+    """
+    r = await _inegi("GET", INEGI_CEM_WCS, params={
+        "service": "WCS", "version": "1.0.0", "request": "GetCoverage",
+        "coverage": f"cem30_workespace:cem3_r{resolucion}", "crs": "EPSG:3857", "response_crs": "EPSG:3857",
+        "bbox": bbox, "format": "GeoTIFF", "width": ancho, "height": alto})
+    if r.content[:2] not in (b"II", b"MM"):  # GeoServer puede responder 200 con un XML de error
+        raise HTTPException(502, "INEGI no devolvió un raster válido.")
+    # Caddy no comprime image/tiff, así que se hace aquí (en un hilo, para no frenar lo demás).
+    cuerpo = await asyncio.to_thread(gzip.compress, r.content, 5)
+    return Response(cuerpo, media_type="image/tiff", headers={
+        "Content-Encoding": "gzip", "Cache-Control": "private, max-age=604800"})
+
+
 MAX_LIDAR_BYTES = 60 * 1024 * 1024  # tope de descarga (RAM escasa); el _b.zip de 5 m ronda 5 MB
 
 
@@ -896,13 +957,14 @@ async def cem_lidar(
 
 @app.get("/api/inegi/mdm61/capacidades")
 async def mdm61_capacidades() -> Response:
-    """GetCapabilities del Mapa Digital de México v6.1 (caché de 6 h)."""
+    """GetCapabilities del Mapa Digital de México v6.1 (caché de 6 h, también en el navegador)."""
+    guardar = {"Cache-Control": f"private, max-age={6 * 3600}"}
     async def pedir() -> str:
         r = await _inegi("GET", INEGI_MDM61, params={"service": "WMS", "request": "GetCapabilities", "version": "1.1.1"})
         return r.text
     clave = "mdm61"
     if clave in _cache and time.monotonic() - _cache[clave][0] < 6 * 3600:
-        return Response(_cache[clave][1], media_type="application/xml")
+        return Response(_cache[clave][1], media_type="application/xml", headers=guardar)
     try:
         xml = await pedir()
     except HTTPException:
@@ -910,7 +972,7 @@ async def mdm61_capacidades() -> Response:
             return Response(_cache[clave][1], media_type="application/xml")
         raise
     _cache[clave] = (time.monotonic(), xml)
-    return Response(xml, media_type="application/xml")
+    return Response(xml, media_type="application/xml", headers=guardar)
 
 
 INEGI_RGNA = "https://www.inegi.org.mx/app/geo2/rgna/"
