@@ -534,10 +534,47 @@ async def _elementos_gnss() -> dict:
             "sistemas": sistemas}
 
 
+# CelesTrak bloquea la IP si se bajan los mismos datos varias veces en 2 h. Por eso la copia va en
+# disco (sobrevive a los reinicios) y, tras un fallo, se espera antes de volver a pedir.
+ELEMENTOS_PATH = RAIZ / "data" / "gnss_elementos.json"
+_elementos_candado = asyncio.Lock()  # dos aperturas a la vez hacen una sola descarga
+_elementos_reintento = 0.0  # time.monotonic() a partir del cual se puede volver a pedir
+
+
+def _elementos_guardados() -> tuple[dict | None, float]:
+    """Última copia en disco y su edad en segundos."""
+    try:
+        datos = json.loads(ELEMENTOS_PATH.read_text(encoding="utf-8"))
+        edad = datetime.now(timezone.utc) - datetime.fromisoformat(datos["actualizado"])
+        return datos, edad.total_seconds()
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, 0.0
+
+
 @app.get("/api/espacio/elementos")
 async def espacio_elementos() -> dict:
-    """Elementos orbitales GP de GPS, GLONASS, Galileo y BeiDou (caché de 6 h)."""
-    return await _cache_largo("gnss_elementos", 6 * 3600, _elementos_gnss)
+    """Elementos orbitales GP de GPS, GLONASS, Galileo y BeiDou (copia en disco de 6 h)."""
+    global _elementos_reintento
+    async with _elementos_candado:
+        datos, edad = _elementos_guardados()
+        if datos and 0 <= edad < 6 * 3600:
+            return datos
+        if time.monotonic() >= _elementos_reintento:
+            try:
+                datos = await _elementos_gnss()
+            except (httpx.HTTPError, KeyError, ValueError) as e:
+                # Si CelesTrak contestó con un rechazo, 2 h; si fue la red, 5 min.
+                rechazo = isinstance(e, httpx.HTTPStatusError)
+                _elementos_reintento = time.monotonic() + (2 * 3600 if rechazo else 300)
+            else:
+                temporal = ELEMENTOS_PATH.with_suffix(".tmp")
+                temporal.write_text(json.dumps(datos), encoding="utf-8")
+                temporal.replace(ELEMENTOS_PATH)
+        if datos is None:
+            minutos = max(1, round((_elementos_reintento - time.monotonic()) / 60))
+            raise HTTPException(502, f"CelesTrak no dio los datos y no hay una copia guardada. "
+                                     f"JARVIS volverá a pedirlos en {minutos} min.")
+        return datos
 
 
 def _jday_a_iso(texto: str, anio: int) -> str | None:
