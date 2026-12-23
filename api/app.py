@@ -15,7 +15,9 @@ Las claves de servicios externos van en api/.env (ver .env.example).
 
 import asyncio
 import gzip
+import html
 import json
+import math
 import os
 import re
 import shutil
@@ -29,7 +31,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -1098,6 +1100,11 @@ async def _rgna_avisos() -> list[str]:
     return lector.avisos
 
 
+async def _avisos_de(est: str) -> list[str]:
+    avisos = await _con_cache("rgna-avisos", 3600, _rgna_avisos) or []
+    return [a for a in avisos if re.search(rf"\b{est}\b", a)]
+
+
 @app.get("/api/inegi/rgna/estacion/{codigo}")
 async def rgna_estacion(codigo: str) -> dict:
     """Días con archivos RINEX de una estación de la RGNA y los avisos del portal que la mencionan (caché 1 h)."""
@@ -1117,18 +1124,160 @@ async def rgna_estacion(codigo: str) -> dict:
                 raise
             fechas = _cache[clave][1]  # INEGI caído: se usa la última copia
 
-    avisos = await _con_cache("rgna-avisos", 3600, _rgna_avisos) or []
-    patron = re.compile(rf"\b{est}\b")
     return {
         "estacion": est,
         "fechas": fechas,
         "primero": fechas[0] if fechas else None,
         "ultimo": fechas[-1] if fechas else None,
         "dias": len(fechas),
-        "avisos": [a for a in avisos if patron.search(a)],
+        "avisos": await _avisos_de(est),
         "portal": INEGI_RGNA,
         "consultado": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
+
+
+@app.get("/api/inegi/rgna/horas/{codigo}")
+async def rgna_horas(codigo: str) -> dict:
+    """Horas UTC con RINEX publicado, hoy y ayer (caché 10 min).
+
+    listaFechas (ruta anterior) es solo el calendario del portal, igual para todas las estaciones:
+    lo que prueba que una estación publica es la lista de archivos de cada día.
+    """
+    est = codigo.upper()
+    if not re.fullmatch(r"[A-Z0-9]{4}", est):
+        raise HTTPException(422, "El código de estación son 4 letras o números.")
+
+    async def pedir() -> dict:
+        hoy = datetime.now(timezone.utc).date()
+        dias = []
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True, headers=client.headers) as sesion:
+            r = await sesion.get(INEGI_RGNA + "start.do", params={"llam": "init"})
+            # Con un código que no está en su lista, el portal contesta como si existiera y sin archivos.
+            activas = {e["codigo"] for e in r.raise_for_status().json()["listaEstaciones"] if e["activa"] == "1"}
+            if est not in activas:
+                return {"estacion": est, "activa": False, "dias": []}
+            (await sesion.get(INEGI_RGNA + "start.do", params={"llam": "FechasEst", "est": est})).raise_for_status()
+            for dia in (hoy, hoy - timedelta(days=1)):
+                r = await sesion.get(INEGI_RGNA + "start.do", params={
+                    "llam": "param", "estacion": est, "est": est, "fechaI": dia.isoformat(), "fechaF": dia.isoformat(),
+                    "horaI": "01", "horaF": "24", "horaInicialS": "Primera", "horaFinalS": "Vigésima cuarta",
+                    "version": "v211"})
+                datos = r.raise_for_status().json()
+                if datos == "error_1":  # ese día no tiene archivos
+                    datos = {"listaArchivos": []}
+                # ICHI357a.zip: estación, día del año y letra de la hora (a = 0 h, x = 23 h).
+                letras = (re.fullmatch(r"\w{4}\d{3}([a-x])\.zip", a["soloArchivo"]) for a in datos["listaArchivos"])
+                dias.append({"fecha": dia.isoformat(), "horas": sorted({ord(m[1]) - 97 for m in letras if m})})
+        return {"estacion": est, "activa": True, "dias": dias}
+
+    clave = f"rgna-horas-{est}"
+    try:
+        respuesta = await _con_cache(clave, 600, pedir)
+    except TypeError:  # INEGI respondió con otra forma
+        respuesta = None
+    if respuesta is None:
+        raise HTTPException(502, "No se pudo consultar el portal RINEX de INEGI.")
+    avisos = await _avisos_de(est)
+    return respuesta | {"avisos": avisos}
+
+
+INEGI_WMS = "https://gaia.inegi.org.mx/geoserver/wms"
+INEGI_RGNP = "https://gaia.inegi.org.mx/app/geo2/wsrgnp/webresources/getmarcasgeo_v2/"
+
+
+def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    return math.hypot(lat2 - lat1, (lon2 - lon1) * math.cos(math.radians(lat1))) * 111.2
+
+
+async def _mgn(capas: str, lat: float, lon: float, lado: float) -> list[dict]:
+    """Elementos del Marco Geoestadístico que tocan el cuadro de +-lado grados."""
+    capas = ",".join(f"pi_mgn:{c}" for c in capas.split(","))
+    r = await _inegi("GET", INEGI_WMS, params={
+        "service": "WMS", "version": "1.1.1", "request": "GetFeatureInfo", "srs": "EPSG:4326", "styles": "",
+        "layers": capas, "query_layers": capas, "info_format": "application/json", "feature_count": 200,
+        "bbox": f"{lon - lado},{lat - lado},{lon + lado},{lat + lado}",
+        "width": 101, "height": 101, "x": 50, "y": 50, "buffer": 50})
+    return r.json()["features"]
+
+
+async def _municipio(lat: float, lon: float) -> dict:
+    f = await _mgn("areas_geoestadisticas_municipales", lat, lon, 1e-5)
+    if not f:
+        return {}
+    p = f[0]["properties"]
+    return {"nombre": p["nomgeo"], "clave": p["cvegeo"]}
+
+
+async def _localidad(lat: float, lon: float) -> dict:
+    """La que contiene el punto o, si no hay, la más cercana a unos 5 km."""
+    dentro = await _mgn("localidades_geoestadisticas_amanzanadas", lat, lon, 1e-5)
+    if dentro:
+        p = dentro[0]["properties"]
+        return {"nombre": p["nomgeo"], "ambito": p["ambito"], "km": 0}
+
+    def km(f: dict) -> float:
+        def vertices(c):
+            return [c] if isinstance(c[0], (int, float)) else [v for parte in c for v in vertices(parte)]
+        return min(_km(lat, lon, v[1], v[0]) for v in vertices(f["geometry"]["coordinates"]))
+
+    cerca = await _mgn("localidades_geoestadisticas_amanzanadas,localidades_geoestadisticas_no_amanzanadas", lat, lon, 0.045)
+    if not cerca:
+        return {}
+    distancia, i = min((km(f), i) for i, f in enumerate(cerca))
+    p = cerca[i]["properties"]
+    return {"nombre": p["nomgeo"], "ambito": p.get("ambito") or "Rural", "km": round(distancia, 2)}
+
+
+async def _uso_suelo(lat: float, lon: float) -> dict:
+    """Uso de suelo y vegetación, serie VII (capa c783 del Mapa Digital, solo da los atributos en HTML)."""
+    x, y = 6378137 * math.radians(lon), 6378137 * math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+    r = await _inegi("GET", INEGI_MDM61, params={
+        "service": "WMS", "version": "1.1.1", "request": "GetFeatureInfo", "srs": "EPSG:900913", "styles": "",
+        "layers": "c783", "query_layers": "c783", "format": "image/png", "info_format": "text/html",
+        "bbox": f"{x - 10},{y - 10},{x + 10},{y + 10}", "width": 101, "height": 101, "x": 50, "y": 50})
+    texto = _texto_inegi(r.content)
+    if texto.strip() and "<table" not in texto.lower():
+        raise ValueError("respuesta inesperada del Mapa Digital")
+    celdas = re.findall(r"<TD>\s*(.*?)\s*</TD>", texto, re.S)
+    return {"nombre": html.unescape(celdas[1]), "serie": "VII"} if len(celdas) > 1 else {}
+
+
+async def _bancos(lat: float, lon: float) -> list[dict]:
+    """Los 5 bancos de nivel más cercanos, sin los que INEGI da por destruidos o no encontró."""
+    for lado in (0.05, 0.2, 0.6):
+        esquinas = ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))
+        coord = ",".join(f"{lon + i * lado:.6f} {lat + j * lado:.6f}" for i, j in esquinas)
+        consulta = f'{{tipo:"t1:0,t2:1,t3:0",coord:"{coord}",start:0,rows:1000}}'
+        r = await _inegi("GET", INEGI_RGNP + quote(consulta, safe=""))
+        bancos = []
+        for b in r.json().get("datos") or []:
+            if b["descripcion"] in ("DESTRUIDA", "NO LOCALIZADA"):
+                continue
+            try:  # el servicio pone "NA" en lo que no tiene: un registro incompleto no debe quitar los demás
+                la, lo, altura, navd88 = (float(b[k]) for k in ("latitud", "longitud", "alt_ort", "alt_ort_navd88"))
+            except (KeyError, ValueError, TypeError):
+                continue
+            bancos.append({"nombre": b["denominacion"], "lat": la, "lon": lo, "km": round(_km(lat, lon, la, lo), 3),
+                           "altura": altura, "navd88": navd88 or None, "orden": b["clase"],
+                           "estado": b["descripcion"], "verificado": None if b["f_ver"] == "NA" else b["f_ver"]})
+        bancos.sort(key=lambda b: b["km"])
+        # Más allá del medio lado del cuadro podría haber otro más cercano fuera de él.
+        if len(bancos) >= 5 and bancos[4]["km"] <= lado * 111.2 * math.cos(math.radians(lat)):
+            break
+    return bancos[:5]
+
+
+@app.get("/api/inegi/lugar")
+async def inegi_lugar(lat: float = Query(ge=14, le=33), lon: float = Query(ge=-119, le=-86)) -> dict:
+    """Municipio, localidad, uso de suelo y bancos de nivel de un punto. null: falló esa fuente; vacío: no hay."""
+    async def parte(consulta):
+        try:
+            return await consulta
+        except (HTTPException, ValueError, KeyError, TypeError, IndexError, AttributeError):
+            return None
+    nombres = ("municipio", "localidad", "uso_suelo", "bancos")
+    partes = await asyncio.gather(*(parte(f(lat, lon)) for f in (_municipio, _localidad, _uso_suelo, _bancos)))
+    return dict(zip(nombres, partes))
 
 
 # ------------------------------------------------- RPP Chihuahua (escrituras)
