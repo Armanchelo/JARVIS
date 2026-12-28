@@ -80,7 +80,7 @@ const tarea = (nombre, t, detalle, clase = '') => {
   h('i', { class: 'casilla' }), h('span', {}, t.texto, detalle && h('small', {}, detalle)));
 };
 const platica = crearPlatica({
-  avisar(texto) { aviso = texto; }, enReposo: () => quieta(),
+  enReposo: () => quieta(),
   pinta() { if (enRueda && !quieta()) { refrescar(); programar(); } },
   cambio() {                                                                   // JARVIS pudo tocar cualquiera de estos
     for (const n of ['pendientes', 'recordatorios', 'notas', 'luz']) { fuentes[n].cambios = (fuentes[n].cambios ?? 0) + 1; fuentes[n].sigue = 0; }

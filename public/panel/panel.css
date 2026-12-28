@@ -106,6 +106,7 @@ svg.icono { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: r
 .suyo .acciones { padding: 0; display: grid; gap: 10px; }
 .acciones li { display: grid; gap: 10px; padding-top: 10px; border-top: 2px solid var(--linea); font-size: 24px; }
 .acciones button { min-height: 64px; padding: 0 24px; font-size: 25px; font-weight: 700; }
+.falla { flex: none; font-size: 22px; line-height: 1.25; color: var(--ambar); }
 form { flex: none; display: flex; gap: 10px; }
 form input { flex: 1; min-width: 0; height: 72px; padding: 0 18px; font-size: 27px; background: #020a13; border: 2px solid var(--medio); border-radius: 0; user-select: text; }
 form input::placeholder { color: var(--medio); }

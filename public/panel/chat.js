@@ -8,8 +8,8 @@ import { pideBusqueda } from '../assets/search-request.js';
 const ESPERA = 180e3;                                                          // con herramientas, el modelo contesta varias veces
 const cortada = e => e instanceof TypeError || e.name === 'TimeoutError';
 
-/** avisar(texto) muestra un error; pinta() rehace el centro; cambio() avisa que JARVIS pudo tocar datos; enReposo() si nadie mira. */
-export function crearPlatica({ avisar, pinta, cambio, enReposo }) {
+/** pinta() rehace el centro; cambio() avisa que JARVIS pudo tocar datos; enReposo() si nadie mira. */
+export function crearPlatica({ pinta, cambio, enReposo }) {
   let mensajes = [], id, resumidos = 0, esperando = '', manual = false;
 
   const lista = h('ul', { id: 'mensajes', 'aria-live': 'polite' });
@@ -19,7 +19,9 @@ export function crearPlatica({ avisar, pinta, cambio, enReposo }) {
   const enviar = h('button', {}, 'Enviar');
   const terminar = h('button', { type: 'button', id: 'terminar', class: 'marco', onclick: () => cerrar() }, 'Terminar');
   const forma = h('form', { onsubmit: pregunta }, globo, inp, enviar);
-  const nodos = [terminar, lista, forma];
+  const falla = h('p', { class: 'falla', role: 'status', hidden: true });                       // aquí y no en el panel: si se cambia de herramienta, al volver sigue
+  const avisar = texto => { falla.textContent = texto; falla.hidden = !texto; };
+  const nodos = [terminar, lista, falla, forma];
 
   const buscar = () => manual || pideBusqueda(inp.value);
   function barra() {
