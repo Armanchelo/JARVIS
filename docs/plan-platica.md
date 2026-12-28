@@ -25,6 +25,6 @@ JARVIS platica, opina y (más adelante) recuerda y usa sus propias herramientas.
 1. **Inspección.** Hecha.
 2. **Chat, perfil y personalidad.** Hecha. Barra en el cuarto, `api/platica.py`, perillas fijas, formato, búsqueda en internet y registro de costo.
 3. **Herramientas existentes.** Hecha. `api/herramientas.py`: consulta, crea y edita directo con «Deshacer»; borrar y cambiar la ciudad esperan un botón. En los mensajes con búsqueda en internet no recibe estas herramientas. Las notas de campo son de solo lectura.
-4. **Hechos y resúmenes.** Niveles A/B/C, actualizar sin duplicar, caducidad, respaldo diario de la base y vista mínima (ver y borrar).
+4. **Hechos y resúmenes.** Hecha. Tablas `recuerdos` y `resumenes`; botón «Memoria» para ver y borrar. El resumen se hace al empezar otra plática u ocultar la página (mínimo dos turnos). Con búsqueda en internet la memoria no se envía. Olvidar un recuerdo borra los resúmenes desde que se guardó, y las pláticas abiertas ya no se resumen. Respaldo diario en `data/respaldos/` (7).
 5. **Vista de memoria completa.** Editar hechos, ver perfil y perillas.
 6. **Ajuste de perillas por plática** y pulido de tono.

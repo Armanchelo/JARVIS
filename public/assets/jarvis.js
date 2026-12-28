@@ -1038,6 +1038,8 @@ async function cargarLibros() {
 
 // La plática vive solo aquí: sobrevive a volver al cuarto, pero no a recargar.
 let mensajes = [];
+let platicaId; // cuándo empezó; el servidor lo usa para su resumen
+let resumidos = 0; // mensajes que ya van en el resumen
 let esperandoRespuesta = false;
 let buscarManual = false; // botón del globo; vale para un solo mensaje
 let buscando = false;
@@ -1050,7 +1052,7 @@ function pintarPlatica() {
     ? mensajes.map(m => m.role === 'user'
       ? h('p', { class: 'pl-mensaje pl-mio' }, h('span', { class: 'sr' }, 'Usted: '), m.content)
       : h('div', { class: 'pl-mensaje pl-jarvis' }, h('span', { class: 'sr' }, 'JARVIS: '), markdown(m.content), fuentes(m), acciones(m)))
-    : [h('p', { class: 'vacio' }, 'Escriba para empezar. La plática se borra al recargar la página.')]));
+    : [h('p', { class: 'vacio' }, 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en Memoria.')]));
   if (esperandoRespuesta) logPlatica.append(h('p', { class: 'pl-mensaje pl-espera' }, h('span', { class: 'pl-reactor', 'aria-hidden': 'true' }), buscando ? 'Buscando en internet…' : 'Pensando…'));
   $('#pl-enviar').disabled = $('#pl-nueva').disabled = inPlatica.readOnly = esperandoRespuesta;
   $('#pl-nueva').hidden = !mensajes.length;
@@ -1122,6 +1124,49 @@ function refrescarTrasAccion() {
   refrescarPrevias();
   api('GET', '/luz').then(r => pintarLuz(r.encendida)).catch(() => {});
 }
+
+// Memoria: lo que JARVIS recuerda entre pláticas. Aquí se ve y se borra.
+const CATEGORIAS = { preferencia: 'Preferencia', proyecto: 'Proyecto', decision: 'Decisión', rutina: 'Rutina', persona_lugar: 'Persona o lugar', temporal: 'Temporal', general: 'General' };
+const fmtGuardado = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+const dia = s => fmtGuardado.format(new Date(`${s.slice(0, 10)}T12:00`));
+
+async function pintarMemoria() {
+  const [recuerdos, resumenes] = await intentar(() => Promise.all([api('GET', '/recuerdos'), api('GET', '/platica/resumenes')]), 'No se pudo leer la memoria.');
+  const olvidar = (ruta, pregunta) => async () => {
+    if (!confirm(pregunta)) return;
+    await intentar(() => api('DELETE', ruta), 'No se pudo borrar.');
+    pintarMemoria();
+  };
+  const fila = (texto, nota, borrar) => h('li', {},
+    h('div', {}, texto, h('small', {}, nota)),
+    h('button', { type: 'button', 'aria-label': `Borrar: ${texto}`, onclick: borrar }, 'Borrar'));
+  const lista = (titulo, items, vacio) => [h('h2', {}, titulo), items.length ? h('ul', {}, items) : h('p', { class: 'vacio' }, vacio)];
+  $('#pl-memoria').replaceChildren(
+    ...lista('Recuerdos', recuerdos.map(r => fila(r.texto,
+      [CATEGORIAS[r.categoria], r.etiquetas, `guardado el ${dia(r.guardado)}`, r.caduca && (r.vigente ? `hasta el ${dia(r.caduca)}` : `caducó el ${dia(r.caduca)}, ya no lo usa`)].filter(Boolean).join(' · '),
+      olvidar(`/recuerdos/${r.id}`, `¿Olvidar «${r.texto}»? También se borran los resúmenes de pláticas desde que se guardó.`))), 'Todavía no hay nada guardado.'),
+    ...lista('Resúmenes de pláticas', resumenes.map(r => fila(r.texto, dia(r.actualizado),
+      olvidar(`/platica/resumenes/${r.platica}`, '¿Borrar este resumen?'))), 'Todavía no hay resúmenes. Duran 30 días.'));
+}
+function verMemoria(abierta) {
+  $('#pl-memoria').hidden = !abierta;
+  logPlatica.hidden = abierta;
+  $('#pl-ver-memoria').setAttribute('aria-expanded', abierta);
+  if (abierta) pintarMemoria().catch(() => verMemoria(false)); else verUltimoTurno();
+}
+$('#pl-ver-memoria').addEventListener('click', () => verMemoria($('#pl-memoria').hidden));
+
+/** Manda la plática a resumir. `keepalive` deja que termine aunque se cierre la página (máximo 64 KB). */
+function resumirPlatica() {
+  if (mensajes.length < 4 || mensajes.length <= resumidos) return; // un solo turno no da para resumen
+  resumidos = mensajes.length;
+  // Lo que salió de internet no entra: una página no debe poder escribir en la memoria.
+  const lista = mensajes.slice(-40).map(m => ({ role: m.role, content: m.buscar ? '(Contestó con una búsqueda en internet.)' : m.content, eventos: eventosDe(m) }));
+  const cuerpo = () => JSON.stringify({ platica: platicaId, mensajes: lista });
+  while (lista.length > 1 && new Blob([cuerpo()]).size > 60000) lista.shift();
+  fetch('/api/platica/resumen', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: cuerpo() }).catch(() => { resumidos = 0; });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) resumirPlatica(); });
 
 /** Lo que el modelo debe saber de sus acciones anteriores. */
 const eventosDe = m => (m.acciones ?? []).slice(0, 50).map(a => a.texto + (a.boton === 'Deshacer'
@@ -1195,17 +1240,19 @@ formPlatica.addEventListener('submit', async e => {
   if (!texto || esperandoRespuesta) return;
   buscando = pintarBuscar();
   const manual = buscarManual;
+  if (!mensajes.length) platicaId = Date.now(); // empieza al escribir, no al cargar la página
   mensajes.push({ role: 'user', content: texto });
   inPlatica.value = '';
   buscarManual = false;
   pintarBuscar();
   esperandoRespuesta = true;
+  verMemoria(false);
   pintarPlatica();
   try {
     const posicion = buscando ? {} : await posicionParaEnviar();
     // Con pláticas larguísimas basta el final; el servidor recorta aún más.
     const r = await api('POST', '/platica', {
-      mensajes: mensajes.slice(-200).map(m => ({ role: m.role, content: m.content, eventos: eventosDe(m) })), buscar: buscando, ...posicion,
+      mensajes: mensajes.slice(-200).map(m => ({ role: m.role, content: m.content, eventos: eventosDe(m) })), platica: platicaId, buscar: buscando, ...posicion,
     });
     mensajes.push({ role: 'assistant', content: r.texto, buscar: buscando, fuentes: r.fuentes, citadas: r.citadas, busquedas: r.busquedas, acciones: r.acciones });
     if (r.acciones.length) refrescarTrasAccion();
@@ -1228,7 +1275,14 @@ inPlatica.addEventListener('keydown', e => {
   e.preventDefault();
   formPlatica.requestSubmit();
 });
-$('#pl-nueva').addEventListener('click', () => { mensajes = []; pintarPlatica(); inPlatica.focus(); });
+$('#pl-nueva').addEventListener('click', () => {
+  resumirPlatica();
+  mensajes = [];
+  resumidos = 0;
+  verMemoria(false);
+  pintarPlatica();
+  inPlatica.focus();
+});
 
 // ================================================================== Inicio
 

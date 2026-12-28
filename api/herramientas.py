@@ -9,7 +9,7 @@ Prueba, sin red ni datos reales: python tests/herramientas.py
 
 import json
 import math
-from datetime import datetime
+from datetime import date, datetime
 from urllib.parse import quote
 
 import httpx
@@ -144,6 +144,8 @@ TIPOS = {
     "recordatorio": {"ruta": "/recordatorios", "metodo": "PATCH", "campos": ("texto", "cuando", "hecho"),
                      "el": "el recordatorio"},
     "libro": {"ruta": "/libros", "metodo": "PUT", "campos": ("titulo", "autor", "estado", "notas"), "el": "el libro"},
+    "recuerdo": {"ruta": "/recuerdos", "metodo": "PUT", "campos": ("texto", "categoria", "etiquetas", "caduca"),
+                 "el": "el recuerdo", "agregue": "Guardé"},
 }
 
 
@@ -151,6 +153,8 @@ def _valor(campo: str, valor) -> str:
     if campo == "cuando":
         f = datetime.fromisoformat(valor)
         return f"{DIAS[f.weekday()]} {f.day}/{f.month}/{f.year}, {hora_12(f)}"
+    if campo == "caduca":
+        return f"{date.fromisoformat(valor):%d/%m/%Y}" if valor else "sin caducidad"
     if campo == "hecho":
         return "hecho" if valor else "sin hacer"
     texto = " ".join(str(valor).split())
@@ -159,6 +163,8 @@ def _valor(campo: str, valor) -> str:
 
 def _nombre(tipo: str, x: dict) -> str:
     texto = f"{TIPOS[tipo]['el']} {_valor('texto', x.get('texto') or x.get('titulo') or '')}"
+    if x.get("caduca"):
+        return f"{texto} (hasta el {_valor('caduca', x['caduca'])})"
     return f"{texto} para el {_valor('cuando', x['cuando'])}" if "cuando" in x else texto
 
 
@@ -189,7 +195,7 @@ async def _buscar(tipo: str, id_) -> dict:
 async def agregar(tipo: str, **campos) -> tuple:
     t = TIPOS[tipo]
     x = await _api("POST", t["ruta"], {k: v for k, v in campos.items() if v is not None})
-    texto = f"Agregué {_nombre(tipo, x)}" + (f" ({x['estado']})" if "estado" in x else "")
+    texto = f"{t.get('agregue', 'Agregué')} {_nombre(tipo, x)}" + (f" ({x['estado']})" if "estado" in x else "")
     return ({"ok": True, "resultado": texto, "id": x["id"]},
             _accion(texto, "Deshacer", "Deshecho", "DELETE", f"{t['ruta']}/{x['id']}",
                     revisar=_revisar(tipo, x, IDENTIDAD)))
@@ -207,7 +213,8 @@ async def cambiar(tipo: str, id: int, **campos) -> tuple:
     previo = {k: antes[k] for k in campos_envio}
     ruta = f"{t['ruta']}/{antes['id']}"
     despues = await _api(t["metodo"], ruta, previo | cambios)
-    detalle = "; ".join(f"{k}: {_valor(k, antes[k])} → {_valor(k, despues[k])}" for k in cambios)
+    detalle = "; ".join(f"{k}: {_valor(k, antes[k])} → {_valor(k, despues[k])}" for k in cambios
+                        if k != "etiquetas" or len(cambios) == 1)
     texto = f"Cambié {_nombre(tipo, antes)} ({detalle})"
     return {"ok": True, "resultado": texto}, _accion(
         texto, "Deshacer", "Deshecho", t["metodo"], ruta, previo, _revisar(tipo, despues, t["campos"]))
@@ -235,6 +242,22 @@ async def proponer_borrar(tipo: str, id: int) -> tuple:
                     revisar=_revisar(tipo, x, IDENTIDAD)))
 
 
+async def proponer_recuerdo(platica: int | None = None, reemplaza: int | None = None, **campos) -> tuple:
+    try:
+        nuevo = app.Recuerdo(**campos).model_dump(exclude={"platica"})
+    except ValueError as e:
+        raise ErrorHerramienta(f"No se puede proponer: {e}")
+    if reemplaza is None:
+        texto = f"¿Guardar {_nombre('recuerdo', nuevo)}?"
+        accion = _accion(texto, "Guardar", "Guardado", "POST", "/recuerdos", nuevo | {"platica": platica})
+    else:
+        antes = await _buscar("recuerdo", reemplaza)
+        texto = f"¿Reemplazar {_nombre('recuerdo', antes)} por {_valor('texto', nuevo['texto'])}?"
+        accion = _accion(texto, "Reemplazar", "Reemplazado", "PUT", f"/recuerdos/{antes['id']}", nuevo,
+                         _revisar("recuerdo", antes, TIPOS["recuerdo"]["campos"]))
+    return {"propuesta": texto, "estado": SIN_HACER}, accion
+
+
 async def proponer_ubicacion(ciudad: str) -> tuple:
     texto = f"¿Cambiar la ciudad del clima a «{ciudad}»?"
     return ({"propuesta": texto, "estado": SIN_HACER},
@@ -253,6 +276,11 @@ _TEXTO, _ID, _HECHO = {"type": "string"}, {"type": "integer"}, {"type": "boolean
 _COLOR = {"type": "string", "enum": ["amarillo", "rosa", "azul", "verde"]}
 _CUANDO = {"type": "string", "description": "Fecha y hora local, AAAA-MM-DDTHH:MM"}
 _ESTADO = {"type": "string", "enum": ["leyendo", "por-leer", "leido", "abandonado"]}
+_RECUERDO = {"texto": _TEXTO, "categoria": {
+    "type": "string", "enum": ["preferencia", "proyecto", "decision", "rutina", "persona_lugar", "temporal", "general"]}}
+_RECUERDO_EXTRA = {"etiquetas": {"type": "string", "description": "Palabras clave separadas por comas"},
+                   "caduca": {"type": "string", "description": "Último día en que sirve, AAAA-MM-DD. Obligatorio si es "
+                              "temporal; vacío si no caduca"}}
 _LIBRO = {"autor": _TEXTO, "estado": _ESTADO, "notas": _TEXTO}
 
 DEFINICIONES = [
@@ -284,6 +312,14 @@ DEFINICIONES = [
          {"texto": _TEXTO, "cuando": _CUANDO, "hecho": _HECHO}),
     _def("agregar_libro", "Agrega un libro al librero.", {"titulo": _TEXTO}, _LIBRO),
     _def("cambiar_libro", "Edita un libro.", {"id": _ID}, {"titulo": _TEXTO} | _LIBRO),
+    _def("agregar_recuerdo", "Guarda en la memoria un dato del usuario para otras pláticas. Siempre esta si dijo "
+         "«recuerda que…», aunque sea sensible o de otra persona. No es un recordatorio.",
+         _RECUERDO, _RECUERDO_EXTRA),
+    _def("cambiar_recuerdo", "Actualiza un recuerdo que ya no es exacto, en vez de guardar otro.", {"id": _ID},
+         _RECUERDO | _RECUERDO_EXTRA),
+    _def("proponer_recuerdo", "Muestra un botón para guardar un dato sensible, de otra persona o dudoso que "
+         "el usuario NO pidió recordar. Con "
+         "`reemplaza`, sustituye ese recuerdo.", _RECUERDO, _RECUERDO_EXTRA | {"reemplaza": _ID}),
     _def("cambiar_luz", "Prende o apaga la luz del escritorio en la foto del cuarto (todavía no controla la luz real).",
          {"encendida": _HECHO}),
     _def("proponer_borrar", "Muestra al usuario un botón para borrar un elemento. No borra nada por sí misma. Para "
@@ -292,11 +328,12 @@ DEFINICIONES = [
 ]
 
 FUNCIONES = {f.__name__: f for f in (consultar, consultar_notas_campo, consultar_lugar, consultar_rgna,
-                                     consultar_predio, cambiar_luz, proponer_borrar, proponer_ubicacion)}
+                                     consultar_predio, cambiar_luz, proponer_borrar, proponer_recuerdo,
+                                     proponer_ubicacion)}
 
 
 async def ejecutar(nombre: str, argumentos: str, posicion: dict | None = None,
-                   sin_posicion: str = "sin-senal") -> tuple[object, dict | None]:
+                   sin_posicion: str = "sin-senal", platica: int | None = None) -> tuple[object, dict | None]:
     """Corre una herramienta. Devuelve (resultado para el modelo, acción para la página o None).
 
     La posición la manda la página con cada mensaje, pero solo sale hacia el modelo si pide `mi_ubicacion`.
@@ -304,6 +341,8 @@ async def ejecutar(nombre: str, argumentos: str, posicion: dict | None = None,
     try:
         args = json.loads(argumentos or "{}")
         verbo, _, tipo = nombre.partition("_")
+        if nombre in ("agregar_recuerdo", "proponer_recuerdo"):
+            args["platica"] = platica  # de dónde salió
         if nombre == "mi_ubicacion":
             return mi_ubicacion(posicion, sin_posicion)
         if nombre in FUNCIONES:

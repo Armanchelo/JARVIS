@@ -194,13 +194,15 @@
       <header class="pl-cabecera">
         <h1 id="t-platica">JARVIS</h1>
         <button type="button" id="pl-ver-uso" aria-expanded="false" aria-controls="pl-uso" hidden>Uso</button>
-        <button type="button" id="pl-nueva" hidden>Nueva plática</button>
+        <button type="button" id="pl-ver-memoria" aria-expanded="false" aria-controls="pl-memoria">Memoria</button>
+        <button type="button" id="pl-nueva" aria-label="Nueva plática" hidden>Nueva</button>
       </header>
       <div class="pl-uso" id="pl-uso" role="group" aria-label="Uso del mes" hidden>
         <p class="pl-gasto"><strong id="uso-gasto"></strong> <span id="uso-usd"></span> este mes, calculado. <a href="https://dev.meta.ai/usage" target="_blank" rel="noopener">Ver en Meta</a></p>
         <p class="pl-tokens">Tokens <span><b id="uso-entrada"></b> entrada</span> <span><b id="uso-salida"></b> salida</span></p>
         <p><span>Peticiones <b id="uso-peticiones"></b></span> <span>Herramientas usadas <b id="uso-herramientas"></b></span></p>
       </div>
+      <div class="pl-memoria" id="pl-memoria" role="region" tabindex="0" aria-label="Memoria" hidden></div>
       <div class="pl-mensajes" id="pl-mensajes" role="log" aria-live="polite" tabindex="0" aria-label="Mensajes"></div>
     </div>
   </section>

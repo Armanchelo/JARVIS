@@ -35,9 +35,9 @@ from typing import Literal
 
 import httpx
 from urllib.parse import quote, urlparse
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 import equipo_windows
 import platica  # también carga api/.env
@@ -74,6 +74,13 @@ CREATE TABLE IF NOT EXISTS platica_uso (
     modelo TEXT NOT NULL, entrada INTEGER NOT NULL, en_cache INTEGER NOT NULL, salida INTEGER NOT NULL,
     busquedas INTEGER NOT NULL DEFAULT 0, peticiones INTEGER NOT NULL DEFAULT 1,
     herramientas INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS recuerdos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, texto TEXT NOT NULL, categoria TEXT NOT NULL,
+    etiquetas TEXT NOT NULL DEFAULT '', caduca TEXT NOT NULL DEFAULT '', platica INTEGER,
+    guardado TEXT NOT NULL DEFAULT (datetime('now', 'localtime')));
+CREATE TABLE IF NOT EXISTS resumenes (
+    platica INTEGER PRIMARY KEY, texto TEXT NOT NULL,
+    actualizado TEXT NOT NULL DEFAULT (datetime('now', 'localtime')));
 CREATE TABLE IF NOT EXISTS campo_proyectos (
     id TEXT PRIMARY KEY, nombre TEXT NOT NULL,
     creado TEXT NOT NULL, actualizado TEXT NOT NULL);
@@ -121,6 +128,30 @@ def exigir(cambiadas: int) -> None:
         raise HTTPException(404, "No existe ese elemento")
 
 
+def respaldar() -> None:
+    """Copia la base una vez al día en data/respaldos/ y conserva las últimas 7."""
+    carpeta = DB_PATH.parent / "respaldos"
+    destino = carpeta / f"jarvis-{date.today()}.db"
+    if destino.exists():
+        return
+    carpeta.mkdir(exist_ok=True)
+    temporal = destino.with_suffix(".tmp")
+    with closing(db()) as origen, closing(sqlite3.connect(temporal)) as copia:
+        origen.backup(copia)
+    os.replace(temporal, destino)
+    for viejo in sorted(carpeta.glob("jarvis-*.db"))[:-7]:
+        viejo.unlink()
+
+
+async def _respaldar_a_diario() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(respaldar)
+        except (OSError, sqlite3.Error) as e:
+            print(f"No se pudo respaldar la base: {e}", flush=True)
+        await asyncio.sleep(3600)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     DB_PATH.parent.mkdir(exist_ok=True)
@@ -133,7 +164,9 @@ async def lifespan(_app: FastAPI):
         for columna, valor in (("busquedas", 0), ("peticiones", 1), ("herramientas", 0)):
             if columna not in hay:
                 con.execute(f"ALTER TABLE platica_uso ADD COLUMN {columna} INTEGER NOT NULL DEFAULT {valor}")
+    respaldos = asyncio.create_task(_respaldar_a_diario())
     yield
+    respaldos.cancel()
     await client.aclose()
 
 
@@ -336,6 +369,7 @@ class Posicion(BaseModel):
 
 class Platica(BaseModel):
     mensajes: list[Mensaje] = Field(min_length=1, max_length=1000)
+    platica: int | None = None  # cuándo empezó, en milisegundos; es su identificador
     buscar: bool = False  # solo si el usuario lo pidió para este mensaje
     posicion: Posicion | None = None  # del navegador; al modelo solo le llega si la consulta
     sin_posicion: Literal["sin-permiso", "denegada", "sin-senal"] = "sin-senal"
@@ -365,14 +399,14 @@ def _anotar_uso(uso: dict) -> None:
 
 @app.post("/api/platica")
 async def platicar(p: Platica) -> dict:
-    """Contesta el último mensaje. La plática la guarda el navegador; aquí solo se anotan los tokens."""
+    """Contesta el último mensaje. La plática la tiene el navegador; aquí quedan el uso y los recuerdos."""
     if p.mensajes[-1].role != "user":
         raise HTTPException(422, "El último mensaje debe ser del usuario.")
     try:
         r = await platica.responder(client, [m.model_dump() for m in p.mensajes], p.buscar,
                                     herramientas.DEFINICIONES, functools.partial(
-                                        herramientas.ejecutar, sin_posicion=p.sin_posicion,
-                                        posicion=p.posicion and p.posicion.model_dump()))
+                                        herramientas.ejecutar, sin_posicion=p.sin_posicion, platica=p.platica,
+                                        posicion=p.posicion and p.posicion.model_dump()), memoria(p.platica))
     except platica.ErrorModelo as e:
         if e.uso and e.uso["entrada"]:
             _anotar_uso(e.uso)
@@ -383,6 +417,136 @@ async def platicar(p: Platica) -> dict:
         raise HTTPException(502, "El modelo no alcanzó a contestar. Intente de nuevo.")
     return {"texto": r["texto"], "fuentes": r["fuentes"], "citadas": r["citadas"], "busquedas": uso["busquedas"],
             "acciones": r["acciones"]}
+
+
+# --------------------------------------------------------------------- Memoria
+
+class Recuerdo(BaseModel):
+    texto: str = Field(min_length=1, max_length=500)
+    categoria: Literal["preferencia", "proyecto", "decision", "rutina", "persona_lugar", "temporal", "general"]
+    etiquetas: str = Field("", max_length=200)
+    caduca: str = Field("", pattern=r"^(\d{4}-\d{2}-\d{2})?$")  # último día en que sirve; vacío: no caduca
+    platica: int | None = None
+
+    @model_validator(mode="after")
+    def _fechas(self):
+        self.texto = self.texto.strip()
+        if not self.texto:
+            raise ValueError("El recuerdo está vacío.")
+        if self.caduca:
+            date.fromisoformat(self.caduca)
+        elif self.categoria == "temporal":
+            raise ValueError("Un recuerdo temporal necesita la fecha en que caduca.")
+        return self
+
+
+def _exigir_nuevo(texto: str, id_: int = 0) -> None:
+    if any(r["vigente"] and r["texto"].casefold() == texto.casefold() and r["id"] != id_ for r in listar_recuerdos()):
+        raise HTTPException(409, "Ese recuerdo ya está guardado.")
+
+
+@app.get("/api/recuerdos")
+def listar_recuerdos() -> list[dict]:
+    hoy = date.today().isoformat()
+    return [r | {"vigente": not r["caduca"] or r["caduca"] >= hoy}
+            for r in filas("SELECT * FROM recuerdos ORDER BY id DESC")]
+
+
+@app.post("/api/recuerdos", status_code=201)
+def crear_recuerdo(r: Recuerdo) -> dict:
+    if r.caduca and r.caduca < date.today().isoformat():
+        raise HTTPException(422, "Esa fecha de caducidad ya pasó.")
+    _exigir_nuevo(r.texto)
+    nuevo = ejecutar("INSERT INTO recuerdos (texto, categoria, etiquetas, caduca, platica) VALUES (?, ?, ?, ?, ?)",
+                     (r.texto, r.categoria, r.etiquetas, r.caduca, r.platica))
+    return filas("SELECT * FROM recuerdos WHERE id = ?", (nuevo,))[0]
+
+
+@app.put("/api/recuerdos/{id_}")
+def cambiar_recuerdo(id_: int, r: Recuerdo) -> dict:
+    _exigir_nuevo(r.texto, id_)
+    exigir(ejecutar("UPDATE recuerdos SET texto = ?, categoria = ?, etiquetas = ?, caduca = ? WHERE id = ?",
+                    (r.texto, r.categoria, r.etiquetas, r.caduca, id_)))
+    return filas("SELECT * FROM recuerdos WHERE id = ?", (id_,))[0]
+
+
+def _no_resumir_abiertas() -> None:
+    """Una plática que ya estaba abierta aún contiene lo borrado: no debe volver en su resumen."""
+    # shortcut: compara el reloj del navegador con el del servidor; si llegan a diferir minutos, dar el id aquí.
+    guardar_ajuste("olvido", str(time.time_ns() // 1_000_000))
+
+
+@app.delete("/api/recuerdos/{id_}", status_code=204)
+def borrar_recuerdo(id_: int) -> None:
+    """Olvida un recuerdo y los resúmenes que pudieron mencionarlo: el de su plática y los posteriores."""
+    r = filas("SELECT * FROM recuerdos WHERE id = ?", (id_,))
+    exigir(len(r))
+    _no_resumir_abiertas()
+    with closing(db()) as con, con:
+        con.execute("DELETE FROM recuerdos WHERE id = ?", (id_,))
+        con.execute("DELETE FROM resumenes WHERE platica = ? OR actualizado >= ?", (r[0]["platica"], r[0]["guardado"]))
+
+
+@app.get("/api/platica/resumenes")
+def listar_resumenes() -> list[dict]:
+    return filas("SELECT * FROM resumenes WHERE actualizado >= datetime('now', 'localtime', '-30 days') "
+                 "ORDER BY actualizado DESC, platica DESC LIMIT 5")
+
+
+@app.delete("/api/platica/resumenes/{platica_}", status_code=204)
+def borrar_resumen(platica_: int) -> None:
+    _no_resumir_abiertas()
+    exigir(ejecutar("DELETE FROM resumenes WHERE platica = ?", (platica_,)))
+
+
+def memoria(actual: int | None) -> str:
+    """Lo que el modelo recuerda: los recuerdos vigentes y los últimos resúmenes, menos el de esta plática."""
+    recuerdos = [f"- [id {r['id']}] {r['texto']} ({r['categoria']}, guardado el {r['guardado'][:10]}"
+                 + (f", caduca el {r['caduca']})" if r["caduca"] else ")")
+                 for r in reversed(listar_recuerdos()) if r["vigente"]]
+    resumenes = [f"- {r['actualizado'][:10]}: {r['texto']}" for r in listar_resumenes() if r["platica"] != actual]
+    return "\n".join((["Recuerdos (no mencione los id):", *recuerdos] if recuerdos else [])
+                     + (["Resúmenes de pláticas anteriores:", *resumenes] if resumenes else []))
+
+
+class PorResumir(BaseModel):
+    platica: int
+    mensajes: list[Mensaje] = Field(min_length=1, max_length=100)
+
+
+_resumiendo = asyncio.Lock()
+
+
+async def _resumir(p: PorResumir) -> None:
+    def olvidada() -> bool:
+        return p.platica <= int(ajuste("olvido", "0"))
+    async with _resumiendo:  # en orden: un resumen viejo no debe pisar a uno nuevo
+        if olvidada():
+            return
+        for intento in range(2):  # nadie ve si falla: se reintenta una vez
+            try:
+                texto, uso = await platica.resumir(client, [m.model_dump() for m in p.mensajes])
+                break
+            except platica.ErrorModelo as e:
+                print(f"No se pudo resumir la plática: {e}", flush=True)
+        else:
+            return
+        _anotar_uso(uso)
+        if olvidada():  # se borró algo mientras el modelo contestaba
+            return
+        with closing(db()) as con, con:
+            con.execute("DELETE FROM resumenes WHERE platica = ?", (p.platica,))
+            if texto:
+                con.execute("INSERT INTO resumenes (platica, texto) VALUES (?, ?)", (p.platica, texto))
+            con.execute("DELETE FROM resumenes WHERE actualizado < datetime('now', 'localtime', '-30 days') OR platica "
+                        "NOT IN (SELECT platica FROM resumenes ORDER BY actualizado DESC, platica DESC LIMIT 5)")
+
+
+@app.post("/api/platica/resumen", status_code=202)
+async def resumir_platica(p: PorResumir, tareas: BackgroundTasks) -> dict:
+    """Resume en segundo plano: la página la manda al cerrarse y no espera la respuesta."""
+    tareas.add_task(_resumir, p)
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------- Sistema

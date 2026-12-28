@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import functools
 import json
 import os
 import sys
@@ -154,7 +155,98 @@ async def main():
     # Con búsqueda en internet no recibe ninguna herramienta de JARVIS.
     _, p = await platicar([dice("ok")], buscar=True)
     assert [t["type"] for t in p[0]["tools"]] == ["web_search"]
+    await memoria()
     print("ok")
+
+
+async def memoria():
+    from datetime import date, timedelta
+    hoy, dia = date.today().isoformat(), lambda n: (date.today() + timedelta(n)).isoformat()
+    guardar = functools.partial(ejecutar, platica=1000)
+    textos = lambda: [x["texto"] for x in app.listar_recuerdos()]
+
+    # Contestar y guardar en la misma respuesta: se conserva lo contestado y no se pide otra.
+    r, p = await platicar([dice("Entendido."), llama("agregar_recuerdo", texto="Prefiere Celsius", categoria="preferencia")])
+    assert r["texto"] == "Entendido." and len(p) == 1 and textos() == ["Prefiere Celsius"]
+    assert r["acciones"][0]["texto"] == "Guardé el recuerdo «Prefiere Celsius»"
+    await usar(r["acciones"][0])
+    assert textos() == []
+    # Si guardar falla, el modelo se entera antes de contestar.
+    r, p = await platicar([dice("Listo."), llama("agregar_recuerdo", texto="x", categoria="temporal")], [dice("¿Hasta cuándo?")])
+    assert r["texto"] == "¿Hasta cuándo?" and textos() == []
+
+    # Actualizar deja una sola versión; deshacer restaura la anterior. Repetido no entra.
+    r, _ = await guardar("agregar_recuerdo", json.dumps({"texto": "Proyecto Z en pausa", "categoria": "proyecto"}))
+    assert app.listar_recuerdos()[0]["platica"] == 1000
+    _, a = await guardar("cambiar_recuerdo", json.dumps({"id": r["id"], "texto": "Proyecto Z cancelado"}))
+    assert textos() == ["Proyecto Z cancelado"]
+    await usar(a)
+    assert textos() == ["Proyecto Z en pausa"]
+    e, a = await guardar("agregar_recuerdo", json.dumps({"texto": "proyecto z EN PAUSA", "categoria": "proyecto"}))
+    assert "error" in e and a is None
+
+    # Lo sensible solo se propone; el botón guarda o reemplaza.
+    _, a = await guardar("proponer_recuerdo", json.dumps({"texto": "Alergia al polen", "categoria": "general"}))
+    assert len(textos()) == 1
+    await usar(a)
+    assert textos()[0] == "Alergia al polen" and app.listar_recuerdos()[0]["platica"] == 1000
+    _, a = await guardar("proponer_recuerdo", json.dumps({"texto": "Proyecto Z terminado", "categoria": "proyecto", "reemplaza": r["id"]}))
+    await usar(a)
+    assert sorted(textos()) == ["Alergia al polen", "Proyecto Z terminado"]
+
+    # Caducidad: hoy todavía sirve, ayer ya no llega al modelo; sin fecha o ya pasada no entra.
+    for texto, caduca in (("Va a campo", hoy), ("Fue a campo", dia(1))):
+        app.crear_recuerdo(app.Recuerdo(texto=texto, categoria="temporal", caduca=caduca))
+    app.ejecutar("UPDATE recuerdos SET caduca = ? WHERE texto = 'Fue a campo'", (dia(-1),))
+    assert "Va a campo" in app.memoria(None) and "Fue a campo" not in app.memoria(None)
+    e, _ = await guardar("agregar_recuerdo", json.dumps({"texto": "viejo", "categoria": "temporal", "caduca": dia(-1)}))
+    assert "ya pasó" in e["error"]
+
+    # La memoria va en el prompt, menos cuando busca en internet.
+    _, p = await platicar([dice("ok")], memoria=app.memoria(None))
+    assert "Alergia al polen" in p[0]["instructions"]
+    _, p = await platicar([dice("ok")], buscar=True, memoria=app.memoria(None))
+    assert "Alergia al polen" not in p[0]["instructions"]
+
+    # Resúmenes: últimos 5, sin el de la plática actual; NADA no guarda y quita el anterior.
+    contesta, pedidos = ["Habló de Z."], []
+
+    def modelo(peticion):
+        pedidos.append(1)
+        if len(pedidos) == 1:
+            return httpx.Response(400)  # un rechazo suelto se reintenta
+        return httpx.Response(200, json={"output": [dice(contesta[0])], "usage": {"input_tokens": 1, "output_tokens": 1}})
+    app.client = httpx.AsyncClient(transport=httpx.MockTransport(modelo))
+    ahora = app.time.time_ns() // 1_000_000 + 1000
+    resumir = lambda n: app._resumir(app.PorResumir(platica=n, mensajes=[{"role": "user", "content": "x"}]))
+    for i in range(7):
+        await resumir(ahora + i)
+    assert [x["platica"] for x in app.listar_resumenes()] == [ahora + i for i in (6, 5, 4, 3, 2)]
+    assert app.memoria(ahora + 6).count("Habló de Z.") == 4
+    contesta[0] = "NADA."
+    await resumir(ahora + 6)
+    assert len(app.listar_resumenes()) == 4
+
+    # Olvidar: se van los resúmenes posteriores, y la plática abierta no lo vuelve a escribir.
+    app.ejecutar("INSERT INTO resumenes VALUES (500, 'anterior', '2026-01-01 00:00:00'), (1000, 'origen', '2026-01-01 00:00:00')")
+    contesta[0] = "Tiene alergia."
+    app.borrar_recuerdo(next(x["id"] for x in app.listar_recuerdos() if x["texto"] == "Alergia al polen"))
+    assert app.filas("SELECT platica FROM resumenes") == [{"platica": 500}] and "Alergia" not in app.memoria(None)
+    antes = len(pedidos)
+    await resumir(1000)
+    assert len(pedidos) == antes and len(app.filas("SELECT * FROM resumenes")) == 1
+
+    # Respaldo: uno por día, completo, y solo los últimos 7.
+    carpeta = app.DB_PATH.parent / "respaldos"
+    carpeta.mkdir()
+    for i in range(1, 10):
+        (carpeta / f"jarvis-2020-01-0{i}.db").touch()
+    app.respaldar()
+    app.respaldar()
+    copias = sorted(x.name for x in carpeta.iterdir())
+    assert len(copias) == 7 and copias[-1] == f"jarvis-{hoy}.db", copias
+    with app.closing(app.sqlite3.connect(carpeta / copias[-1])) as con:
+        assert con.execute("SELECT count(*) FROM recuerdos").fetchone()[0] == len(textos())
 
 
 asyncio.run(main())
