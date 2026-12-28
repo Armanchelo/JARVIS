@@ -282,5 +282,22 @@ async def memoria():
             assert r.status_code == codigo, (sitio, r.status_code)
         assert (await web.get("/api/luz", headers={"Sec-Fetch-Site": "cross-site"})).status_code == 200
 
+        # Fotos de campo: la miniatura exige que exista la foto, no la modifica y se borra con ella.
+        app.CAMPO_DIR = app.DB_PATH.parent / "campo"
+        app.CAMPO_DIR.mkdir()
+        jpeg, foto = {"Content-Type": "image/jpeg"}, "/api/campo/imagenes/image-1"
+        assert (await web.put(foto + "/miniatura", content=b"mini", headers=jpeg)).status_code == 404
+        assert (await web.put(foto, content=b"original", headers=jpeg)).status_code == 204
+        assert (await web.get(foto + "/miniatura")).status_code == 404
+        assert (await web.put(foto + "/miniatura", content=b"mini", headers={"Content-Type": "image/png"})).status_code == 415
+        assert (await web.put(foto + "/miniatura", content=b"x" * (app.MAX_MINIATURA + 1), headers=jpeg)).status_code == 413
+        assert (await web.put(foto + "/miniatura", content=b"mini", headers=jpeg)).status_code == 204
+        assert (await web.get(foto + "/miniatura")).content == b"mini" and (await web.get(foto)).content == b"original"
+        await web.put("/api/campo/proyectos/p1", json={"nombre": "Obra"})
+        assert (await web.put("/api/campo/notas/n1", json={"proyecto_id": "p1", "titulo": "Nota", "imagenes": [
+            {"id": "image-1", "nombre": "a.jpg"}]})).status_code == 200
+        assert (await web.delete("/api/campo/notas/n1")).status_code == 204
+        assert not list(app.CAMPO_DIR.iterdir())
+
 
 asyncio.run(main())

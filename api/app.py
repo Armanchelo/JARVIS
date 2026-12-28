@@ -1016,6 +1016,7 @@ async def espacio_tierra(capa: Literal["base", "diaria"], fecha: date | None = N
 
 ID_CAMPO = r"^[A-Za-z0-9_-]{1,100}$"
 MAX_FOTO = 25 * 1024 * 1024
+MAX_MINIATURA = 300 * 1024
 CategoriaCampo = Literal["Reporte", "Inspección", "Evidencia", "Hallazgo", "Otro"]
 
 
@@ -1063,9 +1064,14 @@ def _nota_dict(fila: dict) -> dict:
     return fila | {"imagenes": json.loads(fila["imagenes"])}
 
 
+def _miniatura(id_: str) -> Path:
+    return CAMPO_DIR / f"{id_}.mini"  # los ids no llevan punto: no choca con una foto
+
+
 def _borrar_fotos(ids: set[str]) -> None:
     for id_ in ids:
         (CAMPO_DIR / id_).unlink(missing_ok=True)
+        _miniatura(id_).unlink(missing_ok=True)
         ejecutar("DELETE FROM campo_imagenes WHERE id = ?", (id_,))
 
 
@@ -1134,6 +1140,25 @@ def borrar_nota_campo(id_: str) -> None:
     _borrar_fotos(_fotos_de(nota))
 
 
+async def _recibir_foto(request: Request, destino: Path, maximo: int, aviso: str) -> int:
+    """Guarda el cuerpo de la petición en `destino` solo si llegó completo. Devuelve su tamaño."""
+    temporal = destino.with_name(destino.name + ".subiendo")
+    total = 0
+    try:
+        with temporal.open("wb") as archivo:
+            async for trozo in request.stream():
+                total += len(trozo)
+                if total > maximo:
+                    raise HTTPException(413, aviso)
+                archivo.write(trozo)
+        if not total:
+            raise HTTPException(400, "La foto llegó vacía.")
+        temporal.replace(destino)
+    finally:
+        temporal.unlink(missing_ok=True)
+    return total
+
+
 @app.put("/api/campo/imagenes/{id_}", status_code=204)
 async def subir_foto_campo(id_: str, request: Request) -> None:
     """Sube una foto como cuerpo crudo de la petición (Content-Type: image/...)."""
@@ -1141,21 +1166,7 @@ async def subir_foto_campo(id_: str, request: Request) -> None:
     tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if not tipo.startswith("image/"):
         raise HTTPException(415, "Solo se aceptan imágenes.")
-    destino = CAMPO_DIR / id_
-    temporal = destino.with_suffix(".subiendo")
-    total = 0
-    try:
-        with temporal.open("wb") as archivo:
-            async for trozo in request.stream():
-                total += len(trozo)
-                if total > MAX_FOTO:
-                    raise HTTPException(413, "La foto supera 25 MB.")
-                archivo.write(trozo)
-        if not total:
-            raise HTTPException(400, "La foto llegó vacía.")
-        temporal.replace(destino)
-    finally:
-        temporal.unlink(missing_ok=True)
+    total = await _recibir_foto(request, CAMPO_DIR / id_, MAX_FOTO, "La foto supera 25 MB.")
     ejecutar("INSERT INTO campo_imagenes (id, tipo, bytes) VALUES (?, ?, ?) "
              "ON CONFLICT(id) DO UPDATE SET tipo = excluded.tipo, bytes = excluded.bytes", (id_, tipo, total))
 
@@ -1167,6 +1178,27 @@ def leer_foto_campo(id_: str) -> FileResponse:
     if not r or not (CAMPO_DIR / id_).exists():
         raise HTTPException(404, "No existe esa foto.")
     return FileResponse(CAMPO_DIR / id_, media_type=r[0]["tipo"],
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@app.put("/api/campo/imagenes/{id_}/miniatura", status_code=204)
+async def subir_miniatura_campo(id_: str, request: Request) -> None:
+    """Miniatura JPEG de una foto ya subida. La genera el navegador; la original no se toca."""
+    _validar_id(id_)
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "image/jpeg":
+        raise HTTPException(415, "La miniatura debe ser JPEG.")
+    if not (CAMPO_DIR / id_).exists():
+        raise HTTPException(404, "No existe esa foto.")
+    await _recibir_foto(request, _miniatura(id_), MAX_MINIATURA, "La miniatura supera 300 KB.")
+
+
+@app.get("/api/campo/imagenes/{id_}/miniatura")
+def leer_miniatura_campo(id_: str) -> FileResponse:
+    _validar_id(id_)
+    if not _miniatura(id_).exists():
+        # El navegador la genera y la sube enseguida: que no recuerde este 404.
+        raise HTTPException(404, "Esa foto no tiene miniatura.", headers={"Cache-Control": "no-store"})
+    return FileResponse(_miniatura(id_), media_type="image/jpeg",
                         headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
