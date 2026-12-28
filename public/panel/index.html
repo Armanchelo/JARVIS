@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#01040a">
+<title>Panel de JARVIS</title>
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/fonts/fonts.css">
+<link rel="stylesheet" href="panel.css">
+<script type="module" src="panel.js"></script>
+</head>
+<body>
+<div id="lienzo">
+  <header id="barra">
+    <div id="hora"></div><div id="fecha"></div>
+    <div id="enlace" role="status">Conectando</div>
+    <button id="ajustar" class="marco">Personalizar</button>
+    <button id="reposar" class="marco">Reposo</button>
+  </header>
+  <div id="union" aria-hidden="true"><i id="pulso"></i></div>
+  <nav id="rueda" aria-label="Sectores">
+    <div id="borde"><svg class="capa" viewBox="-320 -320 640 640" aria-hidden="true" fill="none" stroke="#38b6ff">
+      <circle r="314" stroke-width="2" stroke-opacity=".55" stroke-dasharray="280 48.8"/>
+      <circle r="311" stroke-width="9" stroke-dasharray="54 922.99"/>
+      <circle r="311" stroke-width="9" stroke-opacity=".6" stroke-dasharray="26 950.99" stroke-dashoffset="-420"/>
+    </svg></div>
+    <svg class="capa" viewBox="-320 -320 640 640" aria-hidden="true" fill="none">
+      <circle r="245" stroke="#14507a" stroke-width="2"/>
+      <circle r="169" stroke="#38b6ff" stroke-opacity=".28" stroke-width="10"/><circle r="169" stroke="#38b6ff" stroke-width="2"/>
+      <circle r="120" stroke="#38b6ff" stroke-opacity=".28" stroke-width="10"/><circle r="120" stroke="#bfe8ff" stroke-width="3"/>
+      <g id="segmentos" fill="#0d5f9c" stroke="#38b6ff" stroke-width="2"></g>
+    </svg>
+    <svg id="brillo" class="capa" viewBox="-320 -320 640 640" aria-hidden="true">
+      <defs><radialGradient id="luz" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="164"><stop offset=".72" stop-color="#e8f8ff"/><stop offset="1" stop-color="#38b6ff" stop-opacity=".35"/></radialGradient></defs>
+      <g id="nucleos" fill="url(#luz)"></g>
+    </svg>
+    <div id="giro"><svg id="corona" class="capa" viewBox="-320 -320 640 640" aria-hidden="true" fill="none">
+      <circle r="177" stroke="#38b6ff" stroke-opacity=".8" stroke-width="7" stroke-dasharray="3 9.36"/>
+    </svg></div>
+    <div id="centro"><b></b><span></span></div>
+  </nav>
+  <main id="panel" class="marco"><h1></h1><div id="contenido"></div><p id="viejo" hidden></p></main>
+  <div id="sigue"><div id="proximo"></div><div id="turno" aria-hidden="true"><i></i></div></div>
+  <section id="personalizar" role="dialog" aria-modal="true" aria-labelledby="titulo" hidden><div class="marco">
+    <h2 id="titulo">Personalizar</h2><button id="cerrar" class="marco">Listo</button>
+    <div><h3 id="cupo" role="status"></h3><ul id="lista"></ul></div>
+    <div>
+      <h3 id="t-rotar">Cambiar sola de herramienta</h3><div class="opciones" id="rotar" role="radiogroup" aria-labelledby="t-rotar"></div>
+      <h3 id="t-reposo">Pasar a reposo</h3><div class="opciones" id="descanso" role="radiogroup" aria-labelledby="t-reposo"></div>
+      <p class="nota">Los tiempos cuentan desde la última vez que la tocaste. Se guarda en este equipo.</p>
+    </div>
+  </div></section>
+</div>
+</body>
+</html>

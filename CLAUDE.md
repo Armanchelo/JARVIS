@@ -107,6 +107,8 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `public/index.html` | La landing del cuarto (foto, capas en perspectiva y zonas) y las cuatro vistas. |
 | `public/zones.js` | Zonas clicables del cuarto y a dónde llevan. |
 | `public/assets/jarvis.css`, `jarvis.js`, `measure.js` | Estilos y lógica de la landing; herramienta `?medir`. |
+| `public/assets/common.js` | Lo que comparten la portada y el panel: `h`, `api`, y los textos de fecha, clima, sismos y memoria. |
+| `public/panel/` | Panel de pared (`/panel/`), pensado para una tablet de 1280×800: rueda de herramientas con datos de JARVIS. `logic.js` son las cuentas sin pantalla; prueba: `node tests/panel.mjs`. `?fps` muestra los cuadros por segundo. Plan: `docs/plan-panel.md`. |
 | `public/assets/markdown.js` | Markdown mínimo y seguro (sin `innerHTML`) para la plática. Prueba: `node tests/markdown.mjs`. |
 | `public/assets/search-request.js` | Detecta «busca en internet…» en el mensaje; equivale a tocar el globo. Prueba: `node tests/search-request.mjs`. |
 | `public/assets/room-{h,v}-4k.webp`, `room-{h,v}-background.webp` | Las fotos horizontal y vertical en 4K, y sus fondos desenfocados. |

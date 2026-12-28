@@ -1,0 +1,348 @@
+// Panel de pared: una rueda de herramientas con datos de JARVIS. Plan: docs/plan-panel.md
+
+import { CLIMA, api, cuandoTexto, duracion, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from '../assets/common.js';
+import { MAX, MIN, faseLuna, hacia, revisarAjustes, sectorEn, siguiente, vuelta } from './logic.js';
+
+const $ = s => document.querySelector(s);
+const RADIO = 245;
+const icono = trazos => `<svg class="icono" viewBox="0 0 24 24" aria-hidden="true">${trazos}</svg>`;
+
+// ---------------------------------------------------------------- Datos
+// `cada` va en segundos; las de `aLaVista` solo se piden mientras se ve un sector que las usa.
+const fuentes = {
+  info: { cada: 900 }, pendientes: { cada: 60 }, recordatorios: { cada: 60 }, notas: { cada: 60, aLaVista: true },
+  luz: { cada: 10, aLaVista: true }, sistema: { cada: 10, aLaVista: true },
+};
+const REINTENTO = 15;
+const dato = nombre => fuentes[nombre].valor;
+
+function actualizar() {
+  if (document.hidden || document.body.classList.contains('reposo')) return;
+  for (const [nombre, f] of Object.entries(fuentes)) {
+    if (f.pidiendo || performance.now() < (f.sigue ?? 0) || f.aLaVista && !enRueda[actual].fuentes.includes(nombre)) continue;
+    pedir(nombre, f);
+  }
+}
+async function pedir(nombre, f) {
+  f.pidiendo = true;
+  const antes = JSON.stringify([f.valor, f.falla]);
+  try {
+    f.valor = await api('GET', '/' + nombre, undefined, AbortSignal.timeout(10e3));
+    f.hora = new Date(); f.falla = false;
+  } catch { f.falla = true; }
+  f.pidiendo = false;
+  f.sigue = performance.now() + 1000 * (f.falla ? REINTENTO : f.cada);
+  $('#enlace').textContent = f.falla ? 'JARVIS no responde' : 'JARVIS en línea';
+  $('#enlace').className = f.falla ? 'caido' : '';
+  if (JSON.stringify([f.valor, f.falla]) === antes) return;
+  if (nombre === 'recordatorios') proximo();
+  if (enRueda[actual].fuentes.includes(nombre)) refrescar();
+}
+function proximo() {
+  const r = siguiente(dato('recordatorios') ?? [], new Date());
+  $('#proximo').textContent = !dato('recordatorios') ? '' : r ? `${r.vencido ? 'Venció' : 'Sigue'}: ${cuandoTexto(r.cuando)} · ${r.texto}` : 'Sin recordatorios próximos';
+}
+
+// ---------------------------------------------------------------- Sectores
+const fila = (nombre, valor, clase = '') => h('div', { class: `renglon ${clase}` }, h('span', {}, nombre), valor != null && h('span', { class: 'dato' }, valor));
+const nota = texto => h('p', { class: 'nota' }, texto);
+const medidor = (nombre, valor, parte) => h('div', {},
+  h('div', { class: 'lectura' }, h('span', {}, nombre), h('span', { class: 'dato' }, valor)),
+  h('div', { class: 'medidor' }, h('i', { class: parte >= .9 ? 'critico' : parte >= .75 ? 'alto' : '', style: { width: `${Math.min(100, parte * 100)}%` } })));
+const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+
+const minutos = iso => { const [hh, mm] = iso.slice(11, 16).split(':'); return 60 * hh + +mm; };
+const hm = m => `${m / 60 | 0}:${String(m % 60).padStart(2, '0')}`;
+function arcoSol(sale, mete) {                                                 // dónde va el Sol entre amanecer y anochecer
+  const f = new Date(), x = (f.getHours() * 60 + f.getMinutes() - sale) / (mete - sale), dia = x >= 0 && x <= 1, a = Math.PI * (1 - x);
+  return h('div', { style: { marginTop: 'auto' }, innerHTML: `<svg viewBox="0 0 432 176" role="img" aria-label="Amanece ${hm(sale)}, anochece ${hm(mete)}" fill="none" stroke-width="3">
+    <path d="M76 136A140 116 0 0 1 356 136" stroke="#14507a" stroke-dasharray="4 9"/><path d="M20 136H412" stroke="#14507a"/>
+    ${dia ? `<circle cx="${216 + 140 * Math.cos(a)}" cy="${136 - 116 * Math.sin(a)}" r="15" fill="#ffbe5c"/>` : ''}
+    <g fill="#e2f4ff" font-size="26" font-weight="600" text-anchor="middle"><text x="76" y="170">${hm(sale)}</text><text x="356" y="170">${hm(mete)}</text></g></svg>` });
+}
+
+// Un sector: de qué fuentes vive, qué va en el centro ([grande, chico]) y qué lleva el panel.
+const SECTORES = [
+  { id: 'casa', nombre: 'Casa', fuentes: ['luz'], icono: '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>',
+    centro: () => dato('luz').encendida ? ['1', 'luz encendida'] : ['0', 'luces encendidas'],
+    panel: () => [fila('Luz del escritorio', dato('luz').encendida ? 'Encendida' : 'Apagada'), nota('Aquí irán apareciendo los demás aparatos conforme los conecte.')] },
+  { id: 'agenda', nombre: 'Agenda', fuentes: ['pendientes', 'recordatorios'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>',
+    centro() { const n = dato('pendientes').filter(p => !p.hecho).length; return [n, n === 1 ? 'pendiente' : 'pendientes']; },
+    panel() {
+      const ahora = new Date(), filas = [
+        ...dato('recordatorios').filter(r => !r.hecho).map(r => h('div', { class: `renglon${new Date(r.cuando) < ahora ? ' vencido' : ''}` },
+          h('span', {}, r.texto, h('small', {}, (new Date(r.cuando) < ahora ? 'Venció: ' : '') + cuandoTexto(r.cuando))))),
+        ...dato('pendientes').filter(p => !p.hecho).map(p => fila(p.texto))];
+      return filas.length ? filas : [nota('Todo al día.')];
+    } },
+  { id: 'cielo', nombre: 'Cielo', fuentes: ['info'], icono: '<circle cx="9" cy="9" r="3.5"/><path d="M9 2v1.5M2 9h1.5M4 4l1 1M14 4l-1 1M8 20h9a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10 2A3 3 0 0 0 8 20z"/>',
+    centro() { const c = dato('info').clima; return c ? [`${Math.round(c.actual.temperature_2m)}°`, (CLIMA[c.actual.weather_code] ?? 'Clima').toLowerCase()] : ['--', 'sin clima']; },
+    panel() {
+      const c = dato('info').clima, luna = fila('Luna', faseLuna(new Date()));
+      return c ? [fila('Máxima y mínima', `${Math.round(c.max)}° / ${Math.round(c.min)}°`), fila('Lluvia', `${c.lluvia_prob ?? 0} %`), luna, arcoSol(minutos(c.amanecer), minutos(c.atardecer))]
+        : [nota('No se pudo consultar el clima.'), luna];
+    } },
+  { id: 'servidor', nombre: 'Servidor', fuentes: ['sistema'], icono: '<path d="M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01M12 7.5h5M12 16.5h5"/>',
+    centro() {
+      const s = dato('sistema'), caidos = Object.values(s.servicios).some(x => !x);
+      const lleno = Math.max(1 - s.memoria.disponible / s.memoria.total, s.disco.usado / s.disco.total) >= .9;
+      return [caidos ? 'Falla' : lleno ? 'Lleno' : 'Bien', `encendido hace ${duracion(s.encendido_seg)}`];
+    },
+    panel() {
+      const { memoria: m, disco: d, cpu, bateria: b, servicios } = dato('sistema'), usada = m.total - m.disponible;
+      return [
+        ...Object.entries(servicios).filter(([, vivo]) => !vivo).map(([n]) => fila(n, 'Detenido', 'vencido')),
+        medidor('Procesador', `${Math.round(usoCpu(cpu) * 100)} %`, usoCpu(cpu)),
+        medidor('Memoria', `${gb(usada)} de ${gb(m.total)} GB`, usada / m.total),
+        medidor('Disco', `${Math.round(gb(d.usado))} de ${Math.round(gb(d.total))} GB`, d.usado / d.total),
+        cpu.temp_c != null && fila('Temperatura', `${Math.round(cpu.temp_c)} °C`),
+        b && fila('Batería', `${b.porcentaje} %${b.conectada ? '' : ', sin cargador'}`, b.conectada ? '' : 'vencido')];
+    } },
+  { id: 'sismos', nombre: 'Sismos', fuentes: ['info'], icono: '<path d="M2 12h4l2-6 4 13 3-10 2 3h5"/>',
+    centro() { const s = dato('info').sismos; return !s ? ['--', 'sin reporte'] : s.length ? [Math.max(...s.map(q => q.magnitud)).toFixed(1), 'el más fuerte en 3 días'] : ['0', 'sismos en 3 días']; },
+    panel() {
+      const s = dato('info').sismos;
+      return s?.length ? s.map(q => h('div', { class: 'renglon' }, h('span', {}, lugarSismo(q.lugar), h('small', {}, haceTexto(q.hora))), h('span', { class: 'dato' }, q.magnitud.toFixed(1))))
+        : [nota(s ? 'Sin sismos de magnitud 3.5 o más.' : 'No se pudo consultar el reporte de sismos.')];
+    } },
+  { id: 'dolar', nombre: 'Dólar', fuentes: ['info'], icono: '<circle cx="12" cy="12" r="9"/><path d="M15 9c-.5-1.2-1.6-1.8-3-1.8-1.7 0-3 .8-3 2.3 0 3.2 6 1.7 6 4.900 0 1.5-1.300 2.4-3 2.4-1.5 0-2.7-.7-3.2-2M12 5.500v13"/>',
+    centro() { const c = dato('info').cambio; return c ? [c.usd_mxn.toFixed(2), 'pesos por dólar'] : ['--', 'sin dato']; },
+    panel() {
+      const c = dato('info').cambio;
+      return c ? [fila('100 dólares', pesos.format(100 * c.usd_mxn)), fila('500 pesos', `${(500 / c.usd_mxn).toFixed(2)} USD`), nota(`Tipo de cambio del ${c.fecha.split('-').reverse().join('/')}.`)]
+        : [nota('Sin dato del tipo de cambio por ahora.')];
+    } },
+  { id: 'notas', nombre: 'Notas', fuentes: ['notas'], icono: '<path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6"/>',
+    centro() { const n = dato('notas').length; return [n, n === 1 ? 'nota' : 'notas']; },
+    panel: () => dato('notas').length ? dato('notas').map(n => h('div', { class: 'renglon nota-texto' }, n.texto)) : [nota('Sin notas.')] },
+];
+
+// ---------------------------------------------------------------- Ajustes de este equipo
+const ROTAR = [[0, 'No'], [10, 'Cada 10 s'], [20, 'Cada 20 s'], [60, 'Cada minuto']];
+const DESCANSO = [[60, 'Tras 1 min'], [300, 'Tras 5 min'], [900, 'Tras 15 min'], [0, 'Nunca']];
+const DE_FABRICA = { orden: SECTORES.map(s => s.id), fuera: ['notas'], rotar: 20, descanso: 300 };  // notas: a la vista de quien pase
+let guardado;
+try { guardado = JSON.parse(localStorage.getItem('panel')); } catch { /* sin almacenamiento o dañado: los de fábrica */ }
+const ajustes = revisarAjustes(guardado, DE_FABRICA, ROTAR.map(o => o[0]), DESCANSO.map(o => o[0]));
+const guardar = () => { try { localStorage.setItem('panel', JSON.stringify(ajustes)); } catch { /* se usa sin guardar */ } };
+
+// ---------------------------------------------------------------- Rueda
+let N, PASO, enRueda;                                                          // enRueda: los sectores visibles, en orden
+
+// Segmentos del reactor
+const cuna = (r1, r2, g1, g2) => { const p = (r, g) => `${(r * Math.cos(g * Math.PI / 180)).toFixed(1)} ${(r * Math.sin(g * Math.PI / 180)).toFixed(1)}`;
+  return `<path d="M${p(r1, -g1)}L${p(r2, -g2)}A${r2} ${r2} 0 0 1 ${p(r2, g2)}L${p(r1, g1)}A${r1} ${r1} 0 0 0 ${p(r1, -g1)}Z"/>`; };
+const diez = d => Array.from({ length: 10 }, (_, i) => `<g transform="rotate(${i * 36})">${d}</g>`).join('');
+$('#segmentos').innerHTML = diez(cuna(128, 161, 10, 13.5));
+$('#nucleos').innerHTML = diez(cuna(133, 156, 7, 10));
+
+let angulo = 0, actual = -1, anima = 0, descifra = 0;
+const rueda = $('#rueda'), calma = matchMedia('(prefers-reduced-motion: reduce)');
+const botones = SECTORES.map((s, i) => {
+  const b = Object.assign(document.createElement('button'), { className: 'sector', innerHTML: icono(s.icono) + s.nombre });
+  b.onclick = e => { if (e.detail === 0) girarA(enRueda.indexOf(s)); };                         // teclado; el dedo lo atiende la rueda
+  return rueda.appendChild(b);
+});
+function armar() {                                                             // rehace la rueda según los ajustes
+  const antes = actual >= 0 && enRueda[actual];
+  enRueda = ajustes.orden.filter(id => !ajustes.fuera.includes(id)).map(id => SECTORES.find(s => s.id === id));
+  N = enRueda.length; PASO = 360 / N;
+  SECTORES.forEach((s, i) => { botones[i].hidden = !enRueda.includes(s); });
+  enRueda.forEach(s => rueda.appendChild(botones[SECTORES.indexOf(s)]));       // el tabulador sigue el orden elegido
+  angulo = -Math.max(0, enRueda.indexOf(antes)) * PASO; actual = -1; colocar();
+}
+const boton = i => botones[SECTORES.indexOf(enRueda[i])];
+
+function colocar() {
+  enRueda.forEach((_, i) => {
+    const b = boton(i), r = (i * PASO + angulo) * Math.PI / 180;
+    b.style.transform = `translate(${(RADIO * Math.cos(r)).toFixed(1)}px,${(RADIO * Math.sin(r)).toFixed(1)}px)`;
+  });
+  $('#corona').style.transform = `rotate(${(-1.6 * angulo).toFixed(2)}deg)`;
+  const i = sectorEn(angulo, N);
+  if (i !== actual) { actual = i; botones.forEach(b => b.setAttribute('aria-current', b === boton(i))); pintar(); }
+}
+
+function pintar() {                                                            // al llegar a un sector
+  $('#contenido').className = 'entra';
+  llenar(); $('#contenido').scrollTop = 0;
+  if (!calma.matches) $('#pulso').animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(64px)', opacity: 0 }], { duration: 450, fill: 'forwards' });
+  titular(true);
+  actualizar();
+}
+function refrescar() {                                                         // llegaron datos: sin animar ni perder el lugar
+  const c = $('#contenido'), y = c.scrollTop;
+  c.className = '';
+  llenar(); c.scrollTop = y;
+  titular(false);
+}
+function llenar() {
+  const s = enRueda[actual], f = fuentes[s.fuentes.find(n => fuentes[n].falla)], falta = s.fuentes.some(n => fuentes[n].valor === undefined);
+  $('#contenido').replaceChildren(...(falta ? [h('p', { class: 'nota' }, f ? 'JARVIS no respondió. Se vuelve a intentar solo.' : 'Cargando…')] : s.panel().filter(Boolean)));
+  $('#viejo').hidden = !f || falta;
+  if (f && !falta) $('#viejo').textContent = `No se pudo actualizar. Datos de las ${fmtHora.format(f.hora)}`;
+}
+function titular(anima) {
+  if (document.body.classList.contains('reposo')) return;
+  const s = enRueda[actual], falta = s.fuentes.some(n => fuentes[n].valor === undefined);
+  const [grande, chico] = falta ? ['--', 'sin datos'] : s.centro();
+  $('#centro span').textContent = chico;
+  if (anima) return descifrar([[$('#panel h1'), s.nombre], [$('#centro b'), String(grande)]]);
+  cancelAnimationFrame(descifra); $('#panel h1').textContent = s.nombre; $('#centro b').textContent = grande;
+}
+
+function descifrar(textos) {                                                   // como en Mary: las letras se resuelven
+  cancelAnimationFrame(descifra);
+  const inicio = performance.now(), dura = calma.matches ? 0 : 320;
+  (function paso() {
+    const listo = Math.min(1, (performance.now() - inicio) / (dura || 1));
+    for (const [e, texto] of textos)
+      e.textContent = [...texto].map((l, i) => i < listo * texto.length || l === ' ' ? l : 'ABCDEFHKLNRSTXZ0123456789'[Math.random() * 25 | 0]).join('');
+    if (listo < 1) descifra = requestAnimationFrame(paso);
+  })();
+}
+
+function girarA(i) { ir(hacia(i, angulo, N)); }
+function ir(meta) {
+  cancelAnimationFrame(anima);
+  const desde = angulo, inicio = performance.now(), dura = calma.matches ? 0 : 250 + Math.min(450, Math.abs(meta - desde) * 2);
+  (function paso() {
+    const x = dura ? Math.min(1, (performance.now() - inicio) / dura) : 1;
+    angulo = desde + (meta - desde) * (1 - (1 - x) ** 3);
+    colocar();
+    if (x < 1) anima = requestAnimationFrame(paso);
+    else history.replaceState(null, '', '#' + enRueda[actual].id);
+  })();
+}
+
+// Arrastre con inercia. Un toque corto elige el sector tocado.
+let dedo = null;
+const direccion = e => {
+  const r = rueda.getBoundingClientRect();
+  return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI;
+};
+rueda.onpointerdown = e => {
+  if (dedo || document.body.classList.contains('reposo')) return;
+  cancelAnimationFrame(anima);
+  rueda.setPointerCapture(e.pointerId);
+  dedo = { id: e.pointerId, a: direccion(e), t: e.timeStamp, vel: 0, x: e.clientX, y: e.clientY, movio: false, toco: enRueda.findIndex((_, i) => boton(i) === e.target.closest('.sector')) };
+};
+rueda.onpointermove = e => {
+  if (!dedo || e.pointerId !== dedo.id) return;
+  if (!dedo.movio && Math.hypot(e.clientX - dedo.x, e.clientY - dedo.y) < 10) return;
+  const a = direccion(e), d = vuelta(a - dedo.a), dt = Math.max(1, e.timeStamp - dedo.t);
+  if (dedo.movio) { angulo += d; dedo.vel = .7 * d / dt + .3 * dedo.vel; colocar(); }
+  Object.assign(dedo, { a, t: e.timeStamp, movio: true });
+};
+rueda.onpointerup = rueda.onpointercancel = e => {
+  if (!dedo || e.pointerId !== dedo.id) return;
+  const { movio, toco, vel, t } = dedo;
+  dedo = null;
+  if (!movio && toco >= 0 && e.type === 'pointerup') return girarA(toco);
+  const impulso = movio && e.timeStamp - t < 80 ? Math.max(-150, Math.min(150, vel * 180)) : 0;
+  ir(Math.round((angulo + impulso) / PASO) * PASO);
+};
+rueda.addEventListener('wheel', e => { e.preventDefault(); if (!document.body.classList.contains('reposo') && performance.now() - ultima > 180) { ultima = performance.now(); girarA((actual + (e.deltaY > 0 ? 1 : N - 1)) % N); } }, { passive: false });
+let ultima = 0;
+
+// Sin uso: rota entre herramientas y, más tarde, reposa. La barra de abajo muestra cuánto falta para rotar.
+let espera, turno;
+const abierto = () => !$('#personalizar').hidden, quieta = () => document.body.classList.contains('reposo');
+function programarTurno() {
+  const barra = $('#turno i');
+  clearTimeout(turno); barra.getAnimations().forEach(a => a.cancel());
+  if (!ajustes.rotar || quieta() || abierto()) return;
+  barra.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], ajustes.rotar * 1000);
+  turno = setTimeout(() => { if (!dedo) girarA((actual + 1) % N); programarTurno(); }, ajustes.rotar * 1000);
+}
+function programar() {
+  clearTimeout(espera);
+  if (ajustes.descanso) espera = setTimeout(() => { if (abierto()) personalizar(false); reposo(true); }, ajustes.descanso * 1000);
+  programarTurno();
+}
+function reposo(si) {
+  document.body.classList.toggle('reposo', si);
+  if (si) { cancelAnimationFrame(descifra); $('#panel h1').textContent = enRueda[actual].nombre; reloj(); } else { actualizar(); titular(true); }
+  programarTurno();
+}
+function despertar(e) {
+  if (quieta()) { e.preventDefault(); e.stopPropagation(); reposo(false); }
+  programar();
+}
+addEventListener('pointerdown', despertar, true);
+addEventListener('keydown', despertar, true);
+addEventListener('input', programar, true);
+$('#reposar').onclick = () => reposo(true);
+addEventListener('keydown', e => {
+  if (abierto()) { if (e.key === 'Escape') personalizar(false); return; }
+  const lado = { ArrowDown: 1, ArrowRight: 1, ArrowUp: N - 1, ArrowLeft: N - 1 }[e.key];
+  if (lado && e.target.tagName !== 'INPUT') { e.preventDefault(); girarA((actual + lado) % N); }
+});
+
+// Personalizar
+function personalizar(si) {
+  $('#personalizar').hidden = !si;
+  for (const e of $('#lienzo').children) if (e.id !== 'personalizar') e.inert = si;
+  if (si) { cancelAnimationFrame(anima); listar(); $('#cerrar').focus(); } else { armar(); $('#ajustar').focus(); }
+  programar();
+}
+$('#ajustar').onclick = () => personalizar(true);
+$('#cerrar').onclick = () => personalizar(false);
+function listar(foco) {
+  const { orden, fuera } = ajustes, puestas = orden.length - fuera.length;
+  $('#cupo').textContent = `Herramientas en la rueda: ${puestas}` + (puestas === MAX ? ' (máximo)' : puestas === MIN ? ' (mínimo)' : '');
+  $('#lista').innerHTML = orden.map((id, i) => {
+    const s = SECTORES.find(x => x.id === id), dentro = !fuera.includes(id);
+    return `<li><button class="marco" role="checkbox" aria-checked="${dentro}" ${puestas === (dentro ? MIN : MAX) ? 'disabled' : ''}>${icono(s.icono)}${s.nombre}<i class="casilla"></i></button>
+      <button class="marco mueve" aria-label="Subir ${s.nombre}" ${i ? '' : 'disabled'}>${icono('<path d="M5 15l7-7 7 7"/>')}</button>
+      <button class="marco mueve" aria-label="Bajar ${s.nombre}" ${i < orden.length - 1 ? '' : 'disabled'}>${icono('<path d="M5 9l7 7 7-7"/>')}</button></li>`;
+  }).join('');
+  [...$('#lista').children].forEach((li, i) => {
+    const [marca, sube, baja] = li.children, id = orden[i];
+    const mover = (a, cual) => { orden.splice(i, 1); orden.splice(a, 0, id); guardar(); listar([a, cual]); };
+    marca.onclick = () => { ajustes.fuera = fuera.includes(id) ? fuera.filter(x => x !== id) : [...fuera, id]; guardar(); listar([i, 0]); };
+    sube.onclick = () => mover(i - 1, 1);
+    baja.onclick = () => mover(i + 1, 2);
+  });
+  for (const [caja, lista, clave] of [['#rotar', ROTAR, 'rotar'], ['#descanso', DESCANSO, 'descanso']])
+    $(caja).replaceChildren(...lista.map(([valor, texto]) => {
+      const b = Object.assign(document.createElement('button'), { className: 'marco', textContent: texto });
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', ajustes[clave] === valor);
+      b.onclick = () => { ajustes[clave] = valor; guardar(); listar(); [...$(caja).children].find(x => x.textContent === texto).focus(); programar(); };
+      return b;
+    }));
+  if (foco) { const li = $('#lista').children[foco[0]], b = li.children[foco[1]]; (b.disabled ? li.querySelector(':enabled') : b)?.focus(); }
+}
+
+function reloj() {
+  actualizar();
+  const f = new Date(), hora = `${f.getHours()}:${String(f.getMinutes()).padStart(2, '0')}`;
+  const fecha = f.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
+  if ($('#hora').textContent !== hora) proximo();
+  $('#hora').textContent = hora; $('#fecha').textContent = fecha;
+  if (document.body.classList.contains('reposo')) { $('#centro b').textContent = hora; $('#centro span').textContent = fecha; }
+}
+function escalar() {
+  const e = Math.min(innerWidth / 1280, innerHeight / 800);
+  $('#lienzo').style.transform = `scale(${e}) translate(-50%,-50%)`;
+}
+addEventListener('resize', escalar);
+escalar();
+
+armar();
+const inicial = enRueda.findIndex(s => '#' + s.id === location.hash);
+if (inicial > 0) { angulo = -inicial * PASO; colocar(); }
+reloj(); setInterval(reloj, 1000);
+programar();
+if (location.hash === '#reposo') reposo(true);
+if (location.hash === '#personalizar') personalizar(true);
+
+if (location.search === '?fps') {                                              // para medir la fluidez en la tablet
+  const m = $('#lienzo').appendChild(Object.assign(document.createElement('div'), { id: 'cuadros' }));
+  let n = 0, peor = 0, previo = performance.now(), desde = previo;
+  requestAnimationFrame(function paso(t) {
+    n++; peor = Math.max(peor, t - previo); previo = t;
+    if (t - desde >= 1000) { m.textContent = `${Math.round(n * 1000 / (t - desde))} cuadros/s · peor ${Math.round(peor)} ms`; n = peor = 0; desde = t; }
+    requestAnimationFrame(paso);
+  });
+}

@@ -4,53 +4,18 @@
 // #/pizarron, #/servidor, #/herramientas, #/libros o #/platica para que "atrás" funcione.
 
 import { ZONAS } from '../zones.js';
+import { CLIMA, api, cuandoTexto, duracion, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from './common.js';
 import { markdown } from './markdown.js';
 import { pideBusqueda } from './search-request.js';
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
 
-/** Crea un elemento: h('li', {class: 'x', onclick: fn}, 'texto', otroNodo) */
-function h(tag, attrs = {}, ...hijos) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'style' && typeof v === 'object') {
-      // Las variables CSS (--algo) solo se pueden asignar con setProperty.
-      for (const [prop, valor] of Object.entries(v)) {
-        if (prop.startsWith('--')) el.style.setProperty(prop, valor); else el.style[prop] = valor;
-      }
-    }
-    else if (k in el && k !== 'list') el[k] = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...hijos.flat().filter(x => x != null && x !== false));
-  return el;
-}
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function s(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
   return el;
-}
-
-async function api(metodo, ruta, cuerpo) {
-  const r = await fetch('/api' + ruta, {
-    method: metodo,
-    headers: cuerpo ? { 'Content-Type': 'application/json' } : {},
-    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
-  });
-  if (!r.ok) {
-    let detalle = `El servidor respondió ${r.status}.`;
-    try {
-      const d = await r.json();
-      if (typeof d.detail === 'string') detalle = d.detail;
-    } catch { /* respuesta sin JSON */ }
-    throw new Error(detalle);
-  }
-  return r.status === 204 ? null : r.json();
 }
 
 let avisoTimer;
@@ -527,8 +492,6 @@ apagadores.forEach(a => a.addEventListener('click', async e => {
 const nivel = p => p >= .9 ? 'critico' : p >= .75 ? 'alto' : '';
 
 // Linux da la carga promedio; Windows, el porcentaje ocupado.
-const usoCpu = c => c.uso ?? Math.min(1, c.carga_1m / c.nucleos);
-
 function previaLaptop(sis) {
   const filas = [
     ['Memoria', 1 - sis.memoria.disponible / sis.memoria.total],
@@ -599,26 +562,6 @@ async function estadoServidor() {
 }
 
 // ================================================================ Pizarrón
-
-const fmtHora = new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit' });
-const fmtDia = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short' });
-
-function cuandoTexto(iso) {
-  const f = new Date(iso);
-  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
-  const dia = new Date(f); dia.setHours(0, 0, 0, 0);
-  const dif = Math.round((dia - hoy) / 864e5);
-  const nombre = dif === 0 ? 'Hoy' : dif === 1 ? 'Mañana' : dif === -1 ? 'Ayer' : fmtDia.format(f);
-  return `${nombre[0].toUpperCase()}${nombre.slice(1)}, ${fmtHora.format(f)}`;
-}
-
-function haceTexto(iso) {
-  const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4));
-  if (min < 60) return `hace ${min} min`;
-  const horas = Math.round(min / 60);
-  if (horas < 48) return `hace ${horas} h`;
-  return `hace ${Math.round(horas / 24)} días`;
-}
 
 function botonBorrar(etiqueta, accion) {
   return h('button', { type: 'button', class: 'borrar', 'aria-label': etiqueta, title: etiqueta, onclick: accion }, '×');
@@ -754,22 +697,6 @@ $('#nueva-nota').addEventListener('click', async () => {
 });
 
 // --- Hoy (clima, dólar, sismos) ---
-const CLIMA = {
-  0: 'Despejado', 1: 'Mayormente despejado', 2: 'Parcialmente nublado', 3: 'Nublado',
-  45: 'Niebla', 48: 'Niebla', 51: 'Llovizna ligera', 53: 'Llovizna', 55: 'Llovizna intensa',
-  56: 'Llovizna helada', 57: 'Llovizna helada', 61: 'Lluvia ligera', 63: 'Lluvia', 65: 'Lluvia fuerte',
-  66: 'Lluvia helada', 67: 'Lluvia helada', 71: 'Nevada ligera', 73: 'Nevada', 75: 'Nevada fuerte',
-  77: 'Granizo fino', 80: 'Chubascos', 81: 'Chubascos', 82: 'Chubascos fuertes',
-  85: 'Chubascos de nieve', 86: 'Chubascos de nieve', 95: 'Tormenta', 96: 'Tormenta con granizo', 99: 'Tormenta con granizo',
-};
-
-function lugarSismo(texto) {
-  const m = texto.match(/^([\d.]+) km ([NSEW]{1,3}) of (.+)$/);
-  const limpio = t => t.replace(/, Mexico$/, '');
-  if (!m) return limpio(texto);
-  return `A ${m[1]} km al ${m[2].replace(/W/g, 'O')} de ${limpio(m[3])}`;
-}
-
 function pintarHoy(info) {
   const cont = $('#hoy-contenido');
   const partes = [];
@@ -838,14 +765,7 @@ async function cargarPizarron() {
 
 // ================================================================ Servidor
 
-const GB = 1024 ** 3;
-const gb = b => (b / GB).toFixed(1);
 let timerServidor;
-
-function duracion(seg) {
-  const d = Math.floor(seg / 86400), hh = Math.floor(seg % 86400 / 3600), mm = Math.floor(seg % 3600 / 60);
-  return d ? `${d} d ${hh} h` : hh ? `${hh} h ${mm} min` : `${mm} min`;
-}
 
 function medidor(nombre, valor, pct, nota) {
   const nivel = pct >= .9 ? 'critico' : pct >= .75 ? 'alto' : '';

@@ -1,0 +1,44 @@
+# Plan: panel de pared
+
+Estado: aprobado el 28 dic 2026, con la plática sin PIN. Fase 1 terminada, en espera de que el dueño la pruebe.
+
+Página horizontal con la rueda de herramientas, pensada para una tablet fija en la pared. El diseño ya está aprobado como prototipo con datos de ejemplo: `Tablet/prototype/index.html`, fuera de este repo. Funciona en cualquier navegador, así que no depende de que la tablet esté lista.
+
+## Decisiones
+
+- **Vive en `public/panel/`** y se abre en `/panel/`. Caddy ya publica `public/`: no cambian el `Caddyfile`, los servicios ni la entrada por Tailscale.
+- **Usa la API que ya existe.** No se agregan rutas ni dependencias.
+- **Mismo origen:** los cambios pasan el filtro `solo_desde_jarvis` sin excepciones.
+- **Sin datos inventados.** Si algo falla, se ve el último dato con su hora, o «sin datos».
+- La portada del cuarto no cambia.
+
+## De dónde sale cada sector
+
+| Sector | Ruta | Se renueva | Acciones |
+|---|---|---|---|
+| Casa | `/api/luz` | 10 s | Prender y apagar. Hoy solo guarda el estado: el foco real espera al ESP32 |
+| Agenda | `/api/pendientes`, `/api/recordatorios` | 1 min | Marcar hecho |
+| Plática | `/api/platica` | al enviar | Escribir, ver fuentes, deshacer o confirmar acciones |
+| Cielo | `/api/info` | 15 min | — |
+| Servidor | `/api/sistema` | 10 s, solo si está a la vista | — |
+| Notas | `/api/notas` | 1 min | — |
+| Sismos y Dólar | `/api/info` | 15 min | — |
+| Apps | — | — | Abrir navegador y ajustes necesita la app de la tablet; en un navegador no se muestra |
+
+- **«Sigue»** es el próximo recordatorio pendiente. Todavía no suena: eso es «Tiempos y alarmas» en `PENDING.md`.
+- La API no da la fase de la Luna; se calcula en la página con la fecha.
+- En reposo no se consulta nada; al despertar se piden los datos vencidos.
+
+## Fases
+
+1. **Leer.** Terminada el 28 dic 2026: `/panel/` con los siete sectores de lectura; Plática y Apps llegan en sus fases. Lo que comparte con la portada pasó a `public/assets/common.js`.
+2. **Actuar.** Luz y pendientes. El cambio se confirma con la respuesta del servidor; si falla, regresa a como estaba y lo dice.
+3. **Plática.** Reutiliza `markdown.js` y `search-request.js`. Incluye los botones de acciones, porque el modelo puede proponer borrar. Al pasar a reposo se cierra y queda solo el resumen, como en la portada.
+4. **Tablet.** App mínima como pantalla de inicio, fluidez y pantalla de respaldo sin conexión. Espera la batería y el sistema nuevo.
+
+Un commit por fase, en una rama nueva. El dueño prueba cada fase antes de la siguiente.
+
+## Cuidados
+
+- **A la vista de todos:** quien pase puede leer pendientes y notas, y platicar con JARVIS, que conoce los recuerdos y cobra por uso. Notas viene apagada y la plática se cierra en reposo. No hay PIN; se agrega si hace falta.
+- **Pruebas sin tocar datos reales:** otra base de datos y otro puerto (8765), nunca 8080 ni 8000.
