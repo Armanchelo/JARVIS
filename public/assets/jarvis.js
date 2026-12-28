@@ -1125,29 +1125,59 @@ function refrescarTrasAccion() {
   api('GET', '/luz').then(r => pintarLuz(r.encendida)).catch(() => {});
 }
 
-// Memoria: lo que JARVIS recuerda entre pláticas. Aquí se ve y se borra.
+// Memoria: lo que JARVIS recuerda entre pláticas. Aquí se ve, se edita y se borra.
 const CATEGORIAS = { preferencia: 'Preferencia', proyecto: 'Proyecto', decision: 'Decisión', rutina: 'Rutina', persona_lugar: 'Persona o lugar', temporal: 'Temporal', general: 'General' };
 const fmtGuardado = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
 const dia = s => fmtGuardado.format(new Date(`${s.slice(0, 10)}T12:00`));
 
 async function pintarMemoria() {
-  const [recuerdos, resumenes] = await intentar(() => Promise.all([api('GET', '/recuerdos'), api('GET', '/platica/resumenes')]), 'No se pudo leer la memoria.');
-  const olvidar = (ruta, pregunta) => async () => {
-    if (!confirm(pregunta)) return;
-    await intentar(() => api('DELETE', ruta), 'No se pudo borrar.');
-    pintarMemoria();
-  };
-  const fila = (texto, nota, borrar) => h('li', {},
+  const [recuerdos, resumenes, yo] = await intentar(() => Promise.all(['/recuerdos', '/platica/resumenes', '/platica/personalidad'].map(r => api('GET', r))), 'No se pudo leer la memoria.');
+  const fila = (texto, nota, boton, alTocar) => h('li', {},
     h('div', {}, texto, h('small', {}, nota)),
-    h('button', { type: 'button', 'aria-label': `Borrar: ${texto}`, onclick: borrar }, 'Borrar'));
+    boton && h('button', { type: 'button', 'aria-label': `${boton}: ${texto}`, onclick: alTocar }, boton));
   const lista = (titulo, items, vacio) => [h('h2', {}, titulo), items.length ? h('ul', {}, items) : h('p', { class: 'vacio' }, vacio)];
   $('#pl-memoria').replaceChildren(
     ...lista('Recuerdos', recuerdos.map(r => fila(r.texto,
       [CATEGORIAS[r.categoria], r.etiquetas, `guardado el ${dia(r.guardado)}`, r.caduca && (r.vigente ? `hasta el ${dia(r.caduca)}` : `caducó el ${dia(r.caduca)}, ya no lo usa`)].filter(Boolean).join(' · '),
-      olvidar(`/recuerdos/${r.id}`, `¿Olvidar «${r.texto}»? También se borran los resúmenes de pláticas desde que se guardó.`))), 'Todavía no hay nada guardado.'),
-    ...lista('Resúmenes de pláticas', resumenes.map(r => fila(r.texto, dia(r.actualizado),
-      olvidar(`/platica/resumenes/${r.platica}`, '¿Borrar este resumen?'))), 'Todavía no hay resúmenes. Duran 30 días.'));
+      'Editar', () => editarRecuerdo(r))), 'Todavía no hay nada guardado.'),
+    ...lista('Resúmenes de pláticas', resumenes.map(r => fila(r.texto, dia(r.actualizado), 'Borrar', async () => {
+      if (!confirm('¿Borrar este resumen?')) return;
+      await intentar(() => api('DELETE', `/platica/resumenes/${r.platica}`), 'No se pudo borrar.');
+      pintarMemoria();
+    })), 'Todavía no hay resúmenes. Duran 30 días.'),
+    ...lista('Personalidad', yo.perillas.map(p => fila(`${p.nombre[0].toUpperCase()}${p.nombre.slice(1)}: ${p.valor} de 100`, p.significa))),
+    h('h2', {}, 'Perfil'),
+    h('p', { class: 'vacio' }, 'Lo escribe usted en data/perfil.md; JARVIS solo lo lee.'),
+    h('details', {}, h('summary', {}, 'Ver perfil'), h('div', { class: 'pl-jarvis' }, yo.perfil ? markdown(yo.perfil) : 'Está vacío.')));
 }
+
+let recuerdoEditando;
+const dialogoRecuerdo = $('#dialogo-recuerdo');
+const formRecuerdo = $('#form-recuerdo');
+const campoRecuerdo = formRecuerdo.elements;
+campoRecuerdo.categoria.append(...Object.entries(CATEGORIAS).map(([k, v]) => new Option(v, k)));
+const exigirFecha = () => { campoRecuerdo.caduca.required = campoRecuerdo.categoria.value === 'temporal'; };
+campoRecuerdo.categoria.addEventListener('change', exigirFecha);
+
+function editarRecuerdo(r) {
+  recuerdoEditando = r;
+  for (const k of ['texto', 'categoria', 'etiquetas', 'caduca']) campoRecuerdo[k].value = r[k];
+  exigirFecha();
+  dialogoRecuerdo.showModal();
+}
+$('#cancelar-recuerdo').addEventListener('click', () => dialogoRecuerdo.close());
+formRecuerdo.addEventListener('submit', async e => {
+  e.preventDefault();
+  await intentar(() => api('PUT', `/recuerdos/${recuerdoEditando.id}`, Object.fromEntries(new FormData(formRecuerdo))), 'No se pudo guardar.');
+  dialogoRecuerdo.close();
+  pintarMemoria();
+});
+$('#olvidar-recuerdo').addEventListener('click', async () => {
+  if (!confirm(`¿Olvidar «${recuerdoEditando.texto}»? También se borran los resúmenes de pláticas desde que se guardó.`)) return;
+  await intentar(() => api('DELETE', `/recuerdos/${recuerdoEditando.id}`), 'No se pudo borrar.');
+  dialogoRecuerdo.close();
+  pintarMemoria();
+});
 function verMemoria(abierta) {
   $('#pl-memoria').hidden = !abierta;
   logPlatica.hidden = abierta;

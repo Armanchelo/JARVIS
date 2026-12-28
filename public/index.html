@@ -207,6 +207,22 @@
     </div>
   </section>
 
+  <dialog class="dialogo" id="dialogo-recuerdo" aria-labelledby="t-dialogo-recuerdo">
+    <form method="dialog" id="form-recuerdo">
+      <h2 id="t-dialogo-recuerdo">Editar recuerdo</h2>
+      <label>Recuerdo<textarea name="texto" rows="3" required maxlength="500"></textarea></label>
+      <label>Categoría<select name="categoria"></select></label>
+      <label>Etiquetas (separadas por comas)<input name="etiquetas" maxlength="200" autocomplete="off"></label>
+      <label>Último día en que sirve (vacío: no caduca)<input name="caduca" type="date"></label>
+      <div class="dialogo-acciones">
+        <button type="button" class="boton-texto peligro" id="olvidar-recuerdo">Olvidar</button>
+        <span class="espacio"></span>
+        <button type="button" class="boton-texto" id="cancelar-recuerdo">Cancelar</button>
+        <button type="submit" class="boton" value="guardar">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="dialogo" id="dialogo-libro" aria-labelledby="t-dialogo-libro">
     <form method="dialog" id="form-libro">
       <h2 id="t-dialogo-libro">Libro</h2>

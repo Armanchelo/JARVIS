@@ -803,13 +803,14 @@ body.en-platica .pl-form { width: min(760px, calc(100vw - 28px)); }
 /* Memoria: ocupa el lugar de los mensajes mientras está abierta */
 .pl-mensajes[hidden] { display: none; }
 .pl-memoria { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 4px 14px; }
-.pl-memoria h2 { margin: 14px 0 8px; font-size: 18px; }
-.pl-memoria ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.pl-memoria li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
-.pl-memoria li div { min-width: 0; overflow-wrap: anywhere; }
+.pl-memoria > h2 { margin: 14px 0 8px; font-size: 18px; }
+.pl-memoria > ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pl-memoria > ul > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
+.pl-memoria > ul > li div { min-width: 0; overflow-wrap: anywhere; }
 .pl-memoria small { display: block; margin-top: 2px; font-size: 14px; color: var(--texto-tenue); }
-.pl-memoria li button { flex: none; min-height: 36px; padding: 5px 12px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 8px; background: none; font-size: 15px; font-weight: 600; }
-.pl-memoria li button:hover { border-color: var(--led); }
+.pl-memoria > ul > li button { flex: none; min-height: 36px; padding: 5px 12px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 8px; background: none; font-size: 15px; font-weight: 600; }
+.pl-memoria summary { min-height: 36px; margin-top: 6px; font-weight: 600; cursor: pointer; }
+.pl-memoria > ul > li button:hover { border-color: var(--led); }
 
 /* Pensando: un pequeño reactor que gira */
 .pl-espera { display: flex; align-items: center; gap: 12px; color: var(--texto-tenue); }

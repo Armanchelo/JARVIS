@@ -509,6 +509,14 @@ def memoria(actual: int | None) -> str:
                      + (["Resúmenes de pláticas anteriores:", *resumenes] if resumenes else []))
 
 
+@app.get("/api/platica/personalidad")
+def ver_personalidad() -> dict:
+    """El perfil tal como lo recibe el modelo y las perillas con lo que significa su valor. Solo lectura."""
+    return {"perfil": platica.leer_perfil(),
+            "perillas": [{"nombre": k, "valor": v, "significa": platica.instruccion(k, v)}
+                         for k, v in platica.PERILLAS.items()]}
+
+
 class PorResumir(BaseModel):
     platica: int
     mensajes: list[Mensaje] = Field(min_length=1, max_length=100)

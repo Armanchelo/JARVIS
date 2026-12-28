@@ -208,6 +208,17 @@ async def memoria():
     _, p = await platicar([dice("ok")], buscar=True, memoria=app.memoria(None))
     assert "Alergia al polen" not in p[0]["instructions"]
 
+    # Editar a mano: conserva el id, no choca consigo mismo y respeta las mismas reglas.
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app), base_url="http://x") as c:
+        x = app.crear_recuerdo(app.Recuerdo(texto="Entra a las 8", categoria="rutina"))
+        poner = lambda **k: c.put(f"/api/recuerdos/{x['id']}", json={"texto": "Entra a las 8", "categoria": "rutina"} | k)
+        assert (await poner(etiquetas="horario")).json()["etiquetas"] == "horario"
+        assert (await poner(texto="va A campo")).status_code == 409
+        assert (await poner(categoria="temporal")).status_code == 422 and (await poner(caduca="2026-02-31")).status_code == 422
+        app.borrar_recuerdo(x["id"])
+        r = (await c.get("/api/platica/personalidad")).json()
+        assert [p["valor"] for p in r["perillas"]] == list(platica.PERILLAS.values()) and "perfil" in r
+
     # Resúmenes: últimos 5, sin el de la plática actual; NADA no guarda y quita el anterior.
     contesta, pedidos = ["Habló de Z."], []
 
