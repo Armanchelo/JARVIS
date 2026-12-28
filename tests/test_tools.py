@@ -16,6 +16,7 @@ import httpx
 
 import app
 import chat
+import tools
 from tools import DEFINICIONES, ejecutar, utm
 
 os.environ["MODEL_API_KEY"] = "prueba"
@@ -123,6 +124,16 @@ async def main():
         raise AssertionError("debió fallar")
     except chat.ErrorModelo as e:
         assert e.uso["entrada"] == 10
+
+    # Las herramientas de SHParro llevan su guía; si falta, quedan las descripciones.
+    tools.SHPARRO = Path(tempfile.mkdtemp()) / "tools.json"
+    tools.SHPARRO.write_text(json.dumps([{"id": i, "name": i, "description": "d"} for i in ("mapas", "otra")]), "utf-8")
+    guia = lambda: ejecutar("consultar", '{"que": "herramientas_shparro"}')
+    assert [t["guia"] for t in (await guia())[0]] == ["(sin guía)"] * 2
+    (tools.SHPARRO.parent / "docs").mkdir()
+    (tools.SHPARRO.parent / "docs" / "user-guide.md").write_text(
+        "# Guía\n\nIntro\n\n## mapas\n\n- Cuadrícula 1:10,000\n\n## vieja\n\n- x\n", "utf-8")
+    assert [t["guia"] for t in (await guia())[0]] == ["- Cuadrícula 1:10,000", "(sin guía)"]
 
     # Un «demasiadas peticiones» suelto se reintenta una vez, sin repetir la herramienta.
     chat.ESPERA_429 = 0

@@ -63,14 +63,25 @@ def _limpiar(datos):
     return limpios if len(limpios) == total else {"total": total, "primeros": limpios}
 
 
+def _guia_shparro() -> dict[str, str]:
+    """La guía de uso de SHParro, por id de herramienta. Sin ella, el chat solo tiene las descripciones."""
+    try:
+        texto = (SHPARRO.parent / "docs" / "user-guide.md").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return {}
+    secciones = (s.partition("\n") for s in f"\n{texto}".split("\n## ")[1:])
+    return {titulo.strip(): cuerpo.strip() for titulo, _, cuerpo in secciones}
+
+
 async def consultar(que: str) -> tuple:
     if que == "herramientas_shparro":
         try:
             lista = json.loads(SHPARRO.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise ErrorHerramienta("SHParro no está disponible en este equipo.")
-        return [{"nombre": t["name"], "descripcion": t["description"], "enlace": f"/shparro/#tool={t['id']}"}
-                for t in lista], None
+        guia = _guia_shparro()
+        return [{"nombre": t["name"], "descripcion": t["description"], "enlace": f"/shparro/#tool={t['id']}",
+                 "guia": guia.get(t["id"], "(sin guía)")} for t in lista], None
     if que not in CONSULTAS:
         raise ErrorHerramienta(f"No existe la consulta «{que}».")
     datos = await _api("GET", CONSULTAS[que])
@@ -306,7 +317,8 @@ DEFINICIONES = [
     _def("consultar", "Lee datos actuales de JARVIS. dia: clima de hoy (sin pronóstico de otros días), dólar y sismos "
          "recientes. equipo: memoria, disco, batería y servicios de la computadora donde corre JARVIS ahora; null es que no se puede leer. "
          "clima_espacial: Kp y riesgo para RTK. avisos_gps: estado de la constelación GPS y NANU. "
-         "proyectos_campo: proyectos de Notas de campo. herramientas_shparro: herramientas web con su enlace.",
+         "proyectos_campo: proyectos de Notas de campo. herramientas_shparro: las herramientas web (ArMAPS, CEM, Replanteo, "
+         "TRAN-ALL, UTM, Cielo GNSS…) con su enlace y su guía: qué hace cada una, qué no y dónde está cada opción.",
          {"que": {"type": "string", "enum": [*CONSULTAS, "herramientas_shparro"]}}),
     _def("mi_ubicacion", "Coordenadas actuales del dispositivo del usuario: geográficas y UTM, con su precisión. Úsela "
          "cuando pregunte dónde está o por algo «cerca», «aquí» o «de donde estoy»; luego puede pasarlas a otras "

@@ -114,7 +114,7 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `public/projects.json` | Proyectos propios que aparecen en el monitor derecho (`nombre`, `descripcion`, `ruta`, `icono` opcional). |
 | `api/app.py` | Backend FastAPI. Todas las rutas empiezan con `/api/`. |
 | `api/chat.py` | Personalidad (reglas y perillas), perfil, precios y llamada al modelo. Autoprueba: `python chat.py`. |
-| `api/tools.py` | Herramientas de la plática: cada una llama a una ruta de la API. Para agregar una, escribir la función y su entrada en `DEFINICIONES`; lo que cambie datos debe poder deshacerse, y borrar solo se propone. Prueba: `python tests/test_tools.py`. |
+| `api/tools.py` | Herramientas de la plática: cada una llama a una ruta de la API. Para agregar una, escribir la función y su entrada en `DEFINICIONES`; lo que cambie datos debe poder deshacerse, y borrar solo se propone. Lo que el chat sabe de SHParro sale de `tools.json` y `docs/user-guide.md` de ese repo. Prueba: `python tests/test_tools.py`. |
 | `api/windows_status.py` | Lecturas de `/api/sistema` en Windows. Autoprueba: `python windows_status.py`. |
 | `api/requirements.txt` | Dependencias de Python (se instalan en `.venv/`). |
 | `api/.env` | Claves y secretos, p. ej. `MODEL_API_KEY` (no existe hasta que se cree; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
