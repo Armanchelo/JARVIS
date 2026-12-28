@@ -23,8 +23,8 @@ JARVIS platica, opina y (más adelante) recuerda y usa sus propias herramientas.
 ## Fases
 
 1. **Inspección.** Hecha.
-2. **Chat, perfil y personalidad.** En prueba. Barra en el cuarto, `api/platica.py`, perillas fijas, formato, búsqueda en internet y registro de costo.
-3. **Herramientas existentes.** Primero consultar, luego crear y editar. Por confirmar: crear y editar directo con «Deshacer», y pedir confirmación solo para borrar.
+2. **Chat, perfil y personalidad.** Hecha. Barra en el cuarto, `api/platica.py`, perillas fijas, formato, búsqueda en internet y registro de costo.
+3. **Herramientas existentes.** Hecha. `api/herramientas.py`: consulta, crea y edita directo con «Deshacer»; borrar y cambiar la ciudad esperan un botón. En los mensajes con búsqueda en internet no recibe estas herramientas. Las notas de campo son de solo lectura.
 4. **Hechos y resúmenes.** Niveles A/B/C, actualizar sin duplicar, caducidad, respaldo diario de la base y vista mínima (ver y borrar).
 5. **Vista de memoria completa.** Editar hechos, ver perfil y perillas.
 6. **Ajuste de perillas por plática** y pulido de tono.

@@ -107,7 +107,7 @@ curl 127.0.0.1:8080/api/salud
 
 - Los cambios en `public/` se ven al recargar el navegador. Si no aparecen, usa Ctrl+Shift+R.
 - Los cambios al `Caddyfile` requieren reiniciar Caddy (Ctrl+C y volver a correrlo).
-- La vista del servidor (`/api/sistema`) lee datos de Linux (`/proc`, `/sys`, `iw`). En otra máquina algunos valores saldrán vacíos o distintos. Es normal. En Windows, la memoria, la carga y la batería salen en 0, y la memoria puede mostrar "NaN%".
+- La vista del servidor (`/api/sistema`) muestra la computadora donde corre la API, con su nombre. En Windows no hay temperaturas ni salud de la batería. En macOS los valores salen en 0.
 
 ### Correr JARVIS en Windows
 

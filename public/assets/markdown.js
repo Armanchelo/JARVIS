@@ -7,11 +7,12 @@ const LINEA = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const TITULO = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*$/;
 const CODIGO = /^\s*(```|~~~)/;
 const SEPARADOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const EN_LINEA = /\\([\\`*_#|~[\]])|(`+)(.+?)\2|\*\*(.+?)\*\*|(?<![\w*])\*(?![\s*])(.+?)(?<!\s)\*(?!\w)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)]*[^\s<>).,;:])/;
+const EN_LINEA = /\\([\\`*_#|~[\]])|(`+)(.+?)\2|\*\*(.+?)\*\*|(?<![\w*])\*(?![\s*])(.+?)(?<!\s)\*(?!\w)|\[([^\]]+)\]\(((?:https?:\/\/|\/(?!\/))[^\s)]+)\)|(https?:\/\/[^\s<>)]*[^\s<>).,;:])/;
 
 const esTabla = (l, i) => l[i].includes('|') && l[i + 1]?.includes('|') && SEPARADOR.test(l[i + 1]);
 const empiezaBloque = (l, i) => LISTA.test(l[i]) || LINEA.test(l[i]) || TITULO.test(l[i])
   || CODIGO.test(l[i]) || /^\s*>/.test(l[i]) || esTabla(l, i);
+// Se aceptan direcciones completas y rutas de este servidor (/shparro/…), nada más.
 const enlace = (url, hijos) => ['a', { href: url, target: '_blank', rel: 'noopener' }, ...hijos];
 
 function enLinea(texto) {

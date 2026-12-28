@@ -1,0 +1,317 @@
+"""Herramientas que el modelo puede usar en la plática.
+
+Cada una llama a una ruta fija de esta misma API, así hereda su validación. Lo que
+crea o edita devuelve además una acción con lo necesario para deshacerlo desde la
+página. Borrar nunca se ejecuta aquí: solo se propone y el usuario lo confirma.
+
+Prueba, sin red ni datos reales: python tests/herramientas.py
+"""
+
+import json
+import math
+from datetime import datetime
+from urllib.parse import quote
+
+import httpx
+
+import app
+from platica import DIAS, hora_12
+
+SHPARRO = app.RAIZ.parent / "SHParro" / "tools.json"
+MAX_SALIDA = 12000  # caracteres que se le mandan al modelo por consulta
+
+
+class ErrorHerramienta(Exception):
+    """Se le devuelve al modelo como resultado, para que lo explique o corrija."""
+
+
+async def _api(metodo: str, ruta: str, cuerpo: dict | None = None, params: dict | None = None):
+    transporte = httpx.ASGITransport(app=app.app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transporte, base_url="http://jarvis") as c:
+        r = await c.request(metodo, f"/api{ruta}", json=cuerpo, params=params)
+    if r.status_code == 204:
+        return None
+    try:
+        datos = r.json()
+    except ValueError:
+        raise ErrorHerramienta(f"JARVIS falló ({r.status_code}).")
+    if r.is_success:
+        return datos
+    detalle = datos.get("detail")
+    if isinstance(detalle, list):  # validación de FastAPI
+        detalle = "; ".join(f"{e['loc'][-1]}: {e['msg']}" for e in detalle)
+    raise ErrorHerramienta(detalle or f"JARVIS falló ({r.status_code}).")
+
+
+# ------------------------------------------------------------------- Consultas
+
+CONSULTAS = {
+    "pendientes": "/pendientes", "notas": "/notas", "recordatorios": "/recordatorios", "libros": "/libros",
+    "dia": "/info", "equipo": "/sistema", "clima_espacial": "/espacio/clima", "avisos_gps": "/espacio/avisos",
+    "luz": "/luz", "proyectos_campo": "/campo/proyectos",
+}
+
+
+def _limpiar(datos):
+    """Quita las fechas internas (van en UTC y confunden) y recorta las listas enormes."""
+    if not isinstance(datos, list):
+        return datos
+    limpios = [{k: v for k, v in x.items() if k not in ("creado", "actualizado")} for x in datos]
+    total = len(limpios)
+    while len(json.dumps(limpios, ensure_ascii=False)) > MAX_SALIDA:
+        limpios = limpios[:len(limpios) * 3 // 4]
+    return limpios if len(limpios) == total else {"total": total, "primeros": limpios}
+
+
+async def consultar(que: str) -> tuple:
+    if que == "herramientas_shparro":
+        try:
+            lista = json.loads(SHPARRO.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise ErrorHerramienta("SHParro no está disponible en este equipo.")
+        return [{"nombre": t["name"], "descripcion": t["description"], "enlace": f"/shparro/#tool={t['id']}"}
+                for t in lista], None
+    if que not in CONSULTAS:
+        raise ErrorHerramienta(f"No existe la consulta «{que}».")
+    datos = await _api("GET", CONSULTAS[que])
+    return _limpiar(datos), None
+
+
+async def consultar_notas_campo(proyecto_id: str) -> tuple:
+    return _limpiar(await _api("GET", f"/campo/proyectos/{quote(proyecto_id, safe='')}/notas")), None
+
+
+async def consultar_lugar(lat: float, lon: float) -> tuple:
+    return await _api("GET", "/inegi/lugar", params={"lat": lat, "lon": lon}), None
+
+
+async def consultar_rgna(codigo: str) -> tuple:
+    return await _api("GET", f"/inegi/rgna/horas/{quote(codigo, safe='')}"), None
+
+
+async def consultar_predio(folio: str) -> tuple:
+    return await _api("GET", "/rpp/inmueble", params={"folio": folio}), None
+
+
+# ------------------------------------------------------------------ Ubicación
+
+def utm(lat: float, lon: float) -> dict:
+    """WGS84 a UTM. Misma serie que Mary y SHParro (Snyder 1987)."""
+    a, f = 6378137, 1 / 298.257223563
+    e2 = f * (2 - f)
+    ep2 = e2 / (1 - e2)
+    zona = min(60, int((lon + 180) // 6) + 1)
+    fi = math.radians(lat)
+    sen, cos, tan = math.sin(fi), math.cos(fi), math.tan(fi)
+    n = a / math.sqrt(1 - e2 * sen**2)
+    t, c = tan**2, ep2 * cos**2
+    A = cos * math.radians(lon - (zona * 6 - 183))
+    m = a * ((1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256) * fi
+             - (3 * e2 / 8 + 3 * e2**2 / 32 + 45 * e2**3 / 1024) * math.sin(2 * fi)
+             + (15 * e2**2 / 256 + 45 * e2**3 / 1024) * math.sin(4 * fi)
+             - (35 * e2**3 / 3072) * math.sin(6 * fi))
+    este = 500000 + 0.9996 * n * (A + (1 - t + c) * A**3 / 6
+                                  + (5 - 18 * t + t**2 + 72 * c - 58 * ep2) * A**5 / 120)
+    norte = 0.9996 * (m + n * tan * (A**2 / 2 + (5 - t + 9 * c + 4 * c**2) * A**4 / 24
+                                     + (61 - 58 * t + t**2 + 600 * c - 330 * ep2) * A**6 / 720))
+    return {"zona": f"{zona}{'N' if lat >= 0 else 'S'}", "este": round(este, 1),
+            "norte": round(norte + (0 if lat >= 0 else 10_000_000), 1)}
+
+
+SIN_UBICACION = {
+    "sin-permiso": "El usuario aún no permite usar su ubicación. Ve un botón para permitirla; dígale que lo toque.",
+    "denegada": "El usuario bloqueó la ubicación en su navegador. Tiene que permitirla en los ajustes del sitio.",
+    "sin-senal": "El dispositivo no pudo obtener la ubicación. Que intente de nuevo, de preferencia al aire libre.",
+}
+
+
+def mi_ubicacion(posicion: dict | None, motivo: str) -> tuple:
+    if posicion:
+        return {"lat": round(posicion["lat"], 6), "lon": round(posicion["lon"], 6), "datum": "WGS84",
+                "utm": utm(posicion["lat"], posicion["lon"]), "precision_m": round(posicion["precision_m"]),
+                "nota": "Posición del dispositivo, no de un receptor topográfico. Diga siempre la precisión; si pasa de "
+                        "100 m es solo aproximada (Wi-Fi o red)."}, None
+    accion = _accion("JARVIS necesita su ubicación para contestar", "Permitir", "Permitida", "UBICACION", "")
+    return {"error": SIN_UBICACION[motivo]}, accion if motivo == "sin-permiso" else None
+
+
+# ------------------------------------------------------------- Crear y editar
+
+# metodo: con PUT la API espera el elemento completo, así que se mandan todos los campos.
+TIPOS = {
+    "pendiente": {"ruta": "/pendientes", "metodo": "PATCH", "campos": ("texto", "hecho"), "el": "el pendiente"},
+    "nota": {"ruta": "/notas", "metodo": "PUT", "campos": ("texto", "color"), "el": "la nota"},
+    "recordatorio": {"ruta": "/recordatorios", "metodo": "PATCH", "campos": ("texto", "cuando", "hecho"),
+                     "el": "el recordatorio"},
+    "libro": {"ruta": "/libros", "metodo": "PUT", "campos": ("titulo", "autor", "estado", "notas"), "el": "el libro"},
+}
+
+
+def _valor(campo: str, valor) -> str:
+    if campo == "cuando":
+        f = datetime.fromisoformat(valor)
+        return f"{DIAS[f.weekday()]} {f.day}/{f.month}/{f.year}, {hora_12(f)}"
+    if campo == "hecho":
+        return "hecho" if valor else "sin hacer"
+    texto = " ".join(str(valor).split())
+    return f"«{texto[:80]}…»" if len(texto) > 80 else f"«{texto}»"
+
+
+def _nombre(tipo: str, x: dict) -> str:
+    texto = f"{TIPOS[tipo]['el']} {_valor('texto', x.get('texto') or x.get('titulo') or '')}"
+    return f"{texto} para el {_valor('cuando', x['cuando'])}" if "cuando" in x else texto
+
+
+def _accion(texto: str, boton: str, listo: str, metodo: str, ruta: str, cuerpo: dict | None = None,
+            revisar: dict | None = None) -> dict:
+    """`boton` «Deshacer» revierte algo ya hecho; cualquier otro confirma algo que aún no se hace.
+
+    `revisar`: cómo debe seguir el elemento para que el botón sea válido. SQLite reutiliza los id: sin
+    esto, un botón viejo podría borrar otro elemento, o pisar lo que se cambió después en el pizarrón.
+    """
+    return {"revisar": revisar, "texto": texto, "boton": boton, "listo": listo, "metodo": metodo, "ruta": ruta, "cuerpo": cuerpo}
+
+
+def _revisar(tipo: str, x: dict, campos: tuple) -> dict:
+    return {"ruta": TIPOS[tipo]["ruta"], "id": x["id"], "valor": {k: x[k] for k in campos if k in x}}
+
+
+IDENTIDAD = ("texto", "titulo", "cuando")
+
+
+async def _buscar(tipo: str, id_) -> dict:
+    x = next((x for x in await _api("GET", TIPOS[tipo]["ruta"]) if x["id"] == int(id_)), None)
+    if not x:
+        raise ErrorHerramienta(f"No existe {TIPOS[tipo]['el']} con id {id_}. Consulte la lista de nuevo.")
+    return x
+
+
+async def agregar(tipo: str, **campos) -> tuple:
+    t = TIPOS[tipo]
+    x = await _api("POST", t["ruta"], {k: v for k, v in campos.items() if v is not None})
+    texto = f"Agregué {_nombre(tipo, x)}" + (f" ({x['estado']})" if "estado" in x else "")
+    return ({"ok": True, "resultado": texto, "id": x["id"]},
+            _accion(texto, "Deshacer", "Deshecho", "DELETE", f"{t['ruta']}/{x['id']}",
+                    revisar=_revisar(tipo, x, IDENTIDAD)))
+
+
+async def cambiar(tipo: str, id: int, **campos) -> tuple:
+    t = TIPOS[tipo]
+    antes = await _buscar(tipo, id)
+    if "hecho" in antes:
+        antes["hecho"] = bool(antes["hecho"])
+    cambios = {k: v for k, v in campos.items() if k in t["campos"] and v is not None and v != antes[k]}
+    if not cambios:
+        raise ErrorHerramienta("No hay nada que cambiar: ya estaba así o no indicó el cambio.")
+    campos_envio = t["campos"] if t["metodo"] == "PUT" else tuple(cambios)
+    previo = {k: antes[k] for k in campos_envio}
+    ruta = f"{t['ruta']}/{antes['id']}"
+    despues = await _api(t["metodo"], ruta, previo | cambios)
+    detalle = "; ".join(f"{k}: {_valor(k, antes[k])} → {_valor(k, despues[k])}" for k in cambios)
+    texto = f"Cambié {_nombre(tipo, antes)} ({detalle})"
+    return {"ok": True, "resultado": texto}, _accion(
+        texto, "Deshacer", "Deshecho", t["metodo"], ruta, previo, _revisar(tipo, despues, t["campos"]))
+
+
+async def cambiar_luz(encendida: bool) -> tuple:
+    if (await _api("GET", "/luz"))["encendida"] == encendida:
+        raise ErrorHerramienta("La luz ya estaba así.")
+    await _api("PUT", "/luz", {"encendida": encendida})
+    texto = f"{'Prendí' if encendida else 'Apagué'} la luz de la foto del cuarto"
+    return ({"ok": True, "resultado": texto},
+            _accion(texto, "Deshacer", "Deshecho", "PUT", "/luz", {"encendida": not encendida}))
+
+
+# ----------------------------------------------- Lo que espera al usuario
+
+SIN_HACER = "TODAVÍA NO SE HA HECHO. El usuario ve un botón para confirmarlo; dígale que lo confirme ahí."
+
+
+async def proponer_borrar(tipo: str, id: int) -> tuple:
+    x = await _buscar(tipo, id)
+    texto = f"¿Borrar {_nombre(tipo, x)}?"
+    return ({"propuesta": texto, "estado": SIN_HACER},
+            _accion(texto, "Borrar", "Borrado", "DELETE", f"{TIPOS[tipo]['ruta']}/{x['id']}",
+                    revisar=_revisar(tipo, x, IDENTIDAD)))
+
+
+async def proponer_ubicacion(ciudad: str) -> tuple:
+    texto = f"¿Cambiar la ciudad del clima a «{ciudad}»?"
+    return ({"propuesta": texto, "estado": SIN_HACER},
+            _accion(texto, "Cambiar", "Cambiado", "PUT", "/ajustes/ubicacion", {"ciudad": ciudad}))
+
+
+# ----------------------------------------------- Descripción para el modelo
+
+def _def(nombre: str, descripcion: str, obligatorios: dict, opcionales: dict | None = None) -> dict:
+    return {"type": "function", "name": nombre, "description": descripcion, "parameters": {
+        "type": "object", "properties": obligatorios | (opcionales or {}),
+        "required": list(obligatorios), "additionalProperties": False}}
+
+
+_TEXTO, _ID, _HECHO = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
+_COLOR = {"type": "string", "enum": ["amarillo", "rosa", "azul", "verde"]}
+_CUANDO = {"type": "string", "description": "Fecha y hora local, AAAA-MM-DDTHH:MM"}
+_ESTADO = {"type": "string", "enum": ["leyendo", "por-leer", "leido", "abandonado"]}
+_LIBRO = {"autor": _TEXTO, "estado": _ESTADO, "notas": _TEXTO}
+
+DEFINICIONES = [
+    _def("consultar", "Lee datos actuales de JARVIS. dia: clima de hoy (sin pronóstico de otros días), dólar y sismos "
+         "recientes. equipo: memoria, disco, batería y servicios de la computadora donde corre JARVIS ahora; null es que no se puede leer. "
+         "clima_espacial: Kp y riesgo para RTK. avisos_gps: estado de la constelación GPS y NANU. "
+         "proyectos_campo: proyectos de Notas de campo. herramientas_shparro: herramientas web con su enlace.",
+         {"que": {"type": "string", "enum": [*CONSULTAS, "herramientas_shparro"]}}),
+    _def("mi_ubicacion", "Coordenadas actuales del dispositivo del usuario: geográficas y UTM, con su precisión. Úsela "
+         "cuando pregunte dónde está o por algo «cerca», «aquí» o «de donde estoy»; luego puede pasarlas a otras "
+         "consultas.", {}),
+    _def("consultar_notas_campo", "Notas de un proyecto de campo (solo lectura).", {"proyecto_id": _TEXTO}),
+    _def("consultar_lugar", "INEGI: municipio, localidad, uso de suelo y los 5 bancos de nivel más cercanos a un punto "
+         "en México. De cada banco, navd88 es la altura oficial en metros: dé esa. Si es null, dé altura y aclare "
+         "que su datum no está indicado.", {"lat": {"type": "number"}, "lon": {"type": "number"}}),
+    _def("consultar_rgna", "Horas UTC con RINEX publicado hoy y ayer de una estación de la RGNA de INEGI.",
+         {"codigo": {"type": "string", "description": "4 caracteres, p. ej. CHIH"}}),
+    _def("consultar_predio", "Datos de un predio del RPP de Chihuahua por folio real. Requiere que el usuario haya "
+         "iniciado sesión en el visor de escrituras de SHParro.", {"folio": _TEXTO}),
+    _def("agregar_pendiente", "Crea un pendiente.", {"texto": _TEXTO}),
+    _def("cambiar_pendiente", "Edita un pendiente o lo marca como hecho o sin hacer.", {"id": _ID},
+         {"texto": _TEXTO, "hecho": _HECHO}),
+    _def("agregar_nota", "Crea una nota en el pizarrón.", {"texto": _TEXTO}, {"color": _COLOR}),
+    _def("cambiar_nota", "Edita el texto o color de una nota. El texto nuevo reemplaza al anterior completo.",
+         {"id": _ID}, {"texto": _TEXTO, "color": _COLOR}),
+    _def("agregar_recordatorio", "Crea un recordatorio con fecha. Solo se ve en el pizarrón: no suena ni avisa.",
+         {"texto": _TEXTO, "cuando": _CUANDO}),
+    _def("cambiar_recordatorio", "Edita un recordatorio o lo marca como hecho o sin hacer.", {"id": _ID},
+         {"texto": _TEXTO, "cuando": _CUANDO, "hecho": _HECHO}),
+    _def("agregar_libro", "Agrega un libro al librero.", {"titulo": _TEXTO}, _LIBRO),
+    _def("cambiar_libro", "Edita un libro.", {"id": _ID}, {"titulo": _TEXTO} | _LIBRO),
+    _def("cambiar_luz", "Prende o apaga la luz del escritorio en la foto del cuarto (todavía no controla la luz real).",
+         {"encendida": _HECHO}),
+    _def("proponer_borrar", "Muestra al usuario un botón para borrar un elemento. No borra nada por sí misma. Para "
+         "varios, úsela una vez por cada uno.", {"tipo": {"type": "string", "enum": list(TIPOS)}, "id": _ID}),
+    _def("proponer_ubicacion", "Muestra un botón para cambiar la ciudad del clima.", {"ciudad": _TEXTO}),
+]
+
+FUNCIONES = {f.__name__: f for f in (consultar, consultar_notas_campo, consultar_lugar, consultar_rgna,
+                                     consultar_predio, cambiar_luz, proponer_borrar, proponer_ubicacion)}
+
+
+async def ejecutar(nombre: str, argumentos: str, posicion: dict | None = None,
+                   sin_posicion: str = "sin-senal") -> tuple[object, dict | None]:
+    """Corre una herramienta. Devuelve (resultado para el modelo, acción para la página o None).
+
+    La posición la manda la página con cada mensaje, pero solo sale hacia el modelo si pide `mi_ubicacion`.
+    """
+    try:
+        args = json.loads(argumentos or "{}")
+        verbo, _, tipo = nombre.partition("_")
+        if nombre == "mi_ubicacion":
+            return mi_ubicacion(posicion, sin_posicion)
+        if nombre in FUNCIONES:
+            return await FUNCIONES[nombre](**args)
+        if verbo in ("agregar", "cambiar") and tipo in TIPOS:
+            return await (agregar if verbo == "agregar" else cambiar)(tipo, **args)
+        return {"error": f"No existe la herramienta «{nombre}»."}, None
+    except ErrorHerramienta as e:
+        return {"error": str(e)}, None
+    except (TypeError, ValueError, KeyError):
+        return {"error": "Argumentos no válidos."}, None

@@ -71,7 +71,7 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | Ruta | Uso |
 |---|---|
 | `/api/pendientes`, `/api/notas`, `/api/recordatorios`, `/api/libros` | CRUD (GET, POST y PATCH/PUT/DELETE por id). |
-| `/api/sistema` | Estado del equipo leído de `/proc` y `/sys` (hwmon `k10temp`/`nvme`, `BAT0`, `ideapad_acpi`, `iw`). |
+| `/api/sistema` | Estado del equipo donde corre la API (`equipo` es su nombre), leído de `/proc` y `/sys` (hwmon `k10temp`/`nvme`, `BAT0`, `ideapad_acpi`, `iw`). En Windows lo lee `api/equipo_windows.py`, sin temperaturas ni salud de la batería (`null`), y `cpu.uso` en vez de la carga. |
 | `/api/info` | Clima (Open-Meteo, con amanecer y atardecer), dólar (Frankfurter) y sismos de México (USGS), con caché de 10–60 min. Ninguno necesita clave. |
 | `/api/campo/proyectos`, `/api/campo/proyectos/{id}/notas`, `/api/campo/notas/{id}` | Notas de campo de SHParro. Los ids los genera el navegador, así una nota hecha sin señal conserva su id al subirse. PUT crea o actualiza. Una nota solo se guarda si sus fotos ya se subieron (si no, 409). |
 | `/api/campo/imagenes/{id}` | PUT con la foto como cuerpo crudo (`Content-Type: image/...`, máx. 25 MB); GET la devuelve. Borrar una nota o proyecto borra sus fotos. |
@@ -83,7 +83,7 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | `/api/espacio/elementos`, `/api/espacio/avisos`, `/api/espacio/clima` | Para "Cielo GNSS" de SHParro: elementos GP de GPS, GLONASS, Galileo y BeiDou (CelesTrak, copia de 6 h en `data/gnss_elementos.json`, que sobrevive a los reinicios; tras un rechazo espera 2 h y tras una falla de red 5 min, porque CelesTrak bloquea la IP si se insiste); estado de GPS y NANU leídos del Operational Advisory de NAVCEN (caché 1 h); clima espacial de NOAA SWPC con un indicador de riesgo para RTK (caché 10 min). Sin red se sirve la última copia. |
 | `/api/espacio/tierra/base`, `/api/espacio/tierra/diaria?fecha=AAAA-MM-DD` | Imágenes de la Tierra de NASA GIBS para el globo de "Cielo GNSS". GIBS prohíbe guardarlas; aquí se guardan en memoria (solo la última diaria) y en el navegador (la base 1 año, la diaria 2 días). |
 | `/api/rpp/login`, `/api/rpp/inmueble`, `/api/rpp/agregado`, `/api/rpp/inscripcion`, `/api/rpp/logout` | Visor de escrituras del RPP de Chihuahua de SHParro. Un predio a la vez: login (el usuario escribe sus credenciales; no se guardan), inmueble por folio real, y PDF del agregado y de la inscripción. La sesión del RPP vive en memoria. Base configurable con `RPP_BASE` (el RPP migró a `/pruebas/`). Imita `RPP Downloader.py`; no replica el barrido de `main.py`. |
-| `/api/platica`, `/api/platica/uso` | POST `{mensajes, buscar}`: contesta con el modelo de lenguaje (Muse Spark, API de Meta). El navegador guarda la plática; el servidor arma el prompt y solo anota tokens y búsquedas (`platica_uso`). Solo con `buscar: true` el modelo recibe la búsqueda web de Meta; la respuesta trae `fuentes`. GET `uso`: respuestas y costo estimado del mes, en dólares y en pesos. |
+| `/api/platica`, `/api/platica/uso` | POST `{mensajes, buscar}`: contesta con el modelo de lenguaje (Muse Spark, API de Meta). El navegador guarda la plática; el servidor arma el prompt y solo anota tokens, peticiones, herramientas y búsquedas (`platica_uso`). Solo con `buscar: true` el modelo recibe la búsqueda web de Meta (y entonces ninguna herramienta de JARVIS). `posicion` es la ubicación del navegador: el modelo solo la recibe si usa `mi_ubicacion`; la respuesta trae `fuentes`. `acciones` trae lo que hizo o propone, con la petición que ejecuta su botón. GET `uso`: del mes, gasto calculado (dólares y pesos), tokens, peticiones y usos de herramientas (incluye búsquedas). Es lo que gastó esta instalación, no la cuenta: Meta no da su página de uso por API. |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 
 Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale.
@@ -111,6 +111,8 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `public/herramientas.json` | Proyectos propios que aparecen en el monitor derecho (`nombre`, `descripcion`, `ruta`, `icono` opcional). |
 | `api/app.py` | Backend FastAPI. Todas las rutas empiezan con `/api/`. |
 | `api/platica.py` | Personalidad (reglas y perillas), perfil, precios y llamada al modelo. Autoprueba: `python platica.py`. |
+| `api/herramientas.py` | Herramientas de la plática: cada una llama a una ruta de la API. Para agregar una, escribir la función y su entrada en `DEFINICIONES`; lo que cambie datos debe poder deshacerse, y borrar solo se propone. Prueba: `python tests/herramientas.py`. |
+| `api/equipo_windows.py` | Lecturas de `/api/sistema` en Windows. Autoprueba: `python equipo_windows.py`. |
 | `api/requirements.txt` | Dependencias de Python (se instalan en `.venv/`). |
 | `api/.env` | Claves y secretos, p. ej. `MODEL_API_KEY` (no existe hasta que se cree; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
 | `data/jarvis.db` | Datos personales (SQLite). En `.gitignore`. |

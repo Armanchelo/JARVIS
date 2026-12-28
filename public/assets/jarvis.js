@@ -526,10 +526,13 @@ apagadores.forEach(a => a.addEventListener('click', async e => {
 
 const nivel = p => p >= .9 ? 'critico' : p >= .75 ? 'alto' : '';
 
+// Linux da la carga promedio; Windows, el porcentaje ocupado.
+const usoCpu = c => c.uso ?? Math.min(1, c.carga_1m / c.nucleos);
+
 function previaLaptop(sis) {
   const filas = [
     ['Memoria', 1 - sis.memoria.disponible / sis.memoria.total],
-    ['Procesador', Math.min(1, sis.cpu.carga_1m / sis.cpu.nucleos),
+    ['Procesador', usoCpu(sis.cpu),
       sis.cpu.temp_c != null ? `${Math.round(sis.cpu.temp_c)} °C` : null],
     ['Disco', sis.disco.usado / sis.disco.total],
   ];
@@ -860,22 +863,22 @@ function calidadSenal(dbm) {
 function pintarServidor(sis) {
   const m = sis.memoria, b = sis.bateria;
   const usada = m.total - m.disponible;
-  $('#srv-encendido').textContent = `Encendido desde hace ${duracion(sis.encendido_seg)}. Última lectura: ${fmtHora.format(new Date())}`;
+  $('#srv-encendido').textContent = `${sis.equipo}. Encendido desde hace ${duracion(sis.encendido_seg)}. Última lectura: ${fmtHora.format(new Date())}`;
   $('#srv-medidores').replaceChildren(
     medidor('Memoria', `${gb(usada)} de ${gb(m.total)} GB`, usada / m.total, `Libre para usar: ${gb(m.disponible)} GB`),
-    medidor('Swap', `${gb(m.swap_usada)} de ${gb(m.swap_total)} GB`, m.swap_usada / m.swap_total,
+    medidor('Swap', `${gb(m.swap_usada)} de ${gb(m.swap_total)} GB`, m.swap_total ? m.swap_usada / m.swap_total : 0,
       m.zram_datos ? `zram: ${gb(m.zram_datos)} GB guardados en ${gb(m.zram_comprimido)} GB` : null),
-    medidor('Procesador', sis.cpu.temp_c != null ? `${Math.round(sis.cpu.temp_c)} °C` : '—',
-      Math.min(1, sis.cpu.carga_1m / sis.cpu.nucleos), `Carga ${sis.cpu.carga_1m.toFixed(2)} en ${sis.cpu.nucleos} núcleos`),
+    medidor('Procesador', sis.cpu.temp_c != null ? `${Math.round(sis.cpu.temp_c)} °C` : `${Math.round(usoCpu(sis.cpu) * 100)}%`,
+      usoCpu(sis.cpu), sis.cpu.uso != null ? `${sis.cpu.nucleos} núcleos` : `Carga ${sis.cpu.carga_1m.toFixed(2)} en ${sis.cpu.nucleos} núcleos`),
     medidor('Disco', `${gb(sis.disco.usado)} de ${gb(sis.disco.total)} GB`, sis.disco.usado / sis.disco.total,
       sis.disco.temp_c != null ? `Temperatura: ${Math.round(sis.disco.temp_c)} °C` : null),
-    medidor('Batería', `${b.porcentaje}%`, b.porcentaje / 100,
+    b ? medidor('Batería', `${b.porcentaje}%`, b.porcentaje / 100,
       [b.conectada ? 'Conectada' : 'Usando batería',
        b.conservacion ? 'modo conservación activo' : b.conservacion === false ? 'modo conservación apagado' : null,
-       `salud ${b.salud}%`].filter(Boolean).join(', ')),
+       b.salud != null ? `salud ${b.salud}%` : null].filter(Boolean).join(', ')) : '',
   );
   // La barra de batería no indica "uso" sino carga: sin colores de alerta.
-  $('#srv-medidores .medidor:last-child .barra span').className = '';
+  if (b) $('#srv-medidores .medidor:last-child .barra span').className = '';
 
   const servicios = Object.entries(sis.servicios).map(([nombre, ok]) => h('li', {},
     h('span', { class: `punto ${ok ? 'ok' : 'mal'}` }), `${nombre}: ${ok ? 'en marcha' : 'detenido'}`));
@@ -883,8 +886,8 @@ function pintarServidor(sis) {
   $('#srv-detalles').replaceChildren(
     h('div', {}, h('h2', {}, 'Servicios'), h('ul', {}, servicios)),
     h('div', {}, h('h2', {}, 'Red'), h('ul', {}, w
-      ? [h('li', {}, `Wi-Fi: ${w.red} (${w.banda})`),
-         h('li', {}, `Señal ${calidadSenal(w.senal_dbm)}: ${w.senal_dbm} dBm`)]
+      ? [h('li', {}, `Wi-Fi: ${w.red}${w.banda ? ` (${w.banda})` : ''}`),
+         h('li', {}, w.senal_pct != null ? `Señal: ${w.senal_pct}%` : `Señal ${calidadSenal(w.senal_dbm)}: ${w.senal_dbm} dBm`)]
       : [h('li', {}, 'Sin Wi-Fi (por cable o desconectada)')])),
   );
   previaLaptop(sis);
@@ -1046,7 +1049,7 @@ function pintarPlatica() {
   logPlatica.replaceChildren(...(mensajes.length
     ? mensajes.map(m => m.role === 'user'
       ? h('p', { class: 'pl-mensaje pl-mio' }, h('span', { class: 'sr' }, 'Usted: '), m.content)
-      : h('div', { class: 'pl-mensaje pl-jarvis' }, h('span', { class: 'sr' }, 'JARVIS: '), markdown(m.content), fuentes(m)))
+      : h('div', { class: 'pl-mensaje pl-jarvis' }, h('span', { class: 'sr' }, 'JARVIS: '), markdown(m.content), fuentes(m), acciones(m)))
     : [h('p', { class: 'vacio' }, 'Escriba para empezar. La plática se borra al recargar la página.')]));
   if (esperandoRespuesta) logPlatica.append(h('p', { class: 'pl-mensaje pl-espera' }, h('span', { class: 'pl-reactor', 'aria-hidden': 'true' }), buscando ? 'Buscando en internet…' : 'Pensando…'));
   $('#pl-enviar').disabled = $('#pl-nueva').disabled = inPlatica.readOnly = esperandoRespuesta;
@@ -1061,6 +1064,69 @@ function fuentes(m) {
   return h('div', { class: 'pl-fuentes' }, m.citadas ? 'Fuentes citadas' : 'Páginas consultadas (no indicó cuáles usó)', h('ol', {}, m.fuentes.map(f =>
     h('li', {}, h('a', { href: f.url, target: '_blank', rel: 'noopener' }, f.titulo), ` ${new URL(f.url).hostname.replace(/^www\./, '')}`))));
 }
+
+/** Lo que JARVIS hizo (con Deshacer) o propone (espera el botón). Viene del servidor, no del texto del modelo. */
+function acciones(m) {
+  if (!m.acciones?.length) return null;
+  return h('ul', { class: 'pl-acciones' }, m.acciones.map(a => h('li', {}, h('span', {}, a.texto),
+    a.usada ? h('strong', {}, a.listo)
+      : h('button', { type: 'button', class: a.boton === 'Deshacer' ? '' : 'pl-confirmar', onclick: e => usarAccion(a, e.target) }, a.boton))));
+}
+
+// Ubicación: se lee al enviar, solo si el navegador ya tiene el permiso. Nunca se pide sola:
+// si JARVIS la necesita, aparece un botón.
+let ubicacionPermitida = false; // Safari puede seguir diciendo "prompt" después de aceptar
+const leerPosicion = espera => new Promise((ok, mal) => {
+  if (!navigator.geolocation) return mal(new Error('Este navegador no da la ubicación (hace falta HTTPS).'));
+  navigator.geolocation.getCurrentPosition(
+    ({ coords: c }) => { ubicacionPermitida = true; ok({ lat: c.latitude, lon: c.longitude, precision_m: c.accuracy }); },
+    e => mal(new Error(e.code === 1 ? 'El navegador no dio permiso. Revise los ajustes del sitio.' : 'No hubo señal de ubicación. Intente de nuevo.')),
+    { enableHighAccuracy: true, timeout: espera, maximumAge: 60000 });
+});
+
+async function posicionParaEnviar() {
+  let permiso = 'prompt';
+  try { permiso = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch { /* navegador viejo */ }
+  if (permiso === 'denied') return { sin_posicion: 'denegada' };
+  if (permiso !== 'granted' && !ubicacionPermitida) return { sin_posicion: 'sin-permiso' };
+  try { return { posicion: await leerPosicion(6000) }; } catch { return { sin_posicion: 'sin-senal' }; }
+}
+
+async function usarAccion(a, boton) {
+  boton.disabled = true;
+  try {
+    await intentar(async () => {
+      if (a.metodo === 'UBICACION') {
+        await leerPosicion(20000);
+        // La pregunta vuelve al cuadro para enviarla de nuevo, ya con la ubicación.
+        if (!inPlatica.value) inPlatica.value = mensajes.findLast(m => m.role === 'user')?.content ?? '';
+        pintarBuscar();
+        inPlatica.focus();
+        return;
+      }
+      if (a.revisar) {
+        const x = (await api('GET', a.revisar.ruta)).find(e => e.id === a.revisar.id);
+        if (!x || Object.entries(a.revisar.valor).some(([k, v]) => x[k] !== v)) {
+          throw new Error('Ese elemento cambió o ya no existe; no toqué nada.');
+        }
+      }
+      return api(a.metodo, a.ruta, a.cuerpo);
+    }, `No se pudo ${a.boton.toLowerCase()}.`);
+    a.usada = true;
+    boton.replaceWith(h('strong', {}, a.listo));
+    refrescarTrasAccion();
+  } catch { boton.disabled = false; }
+}
+
+function refrescarTrasAccion() {
+  refrescarPrevias();
+  api('GET', '/luz').then(r => pintarLuz(r.encendida)).catch(() => {});
+}
+
+/** Lo que el modelo debe saber de sus acciones anteriores. */
+const eventosDe = m => (m.acciones ?? []).slice(0, 50).map(a => a.texto + (a.boton === 'Deshacer'
+  ? (a.usada ? ' [el usuario lo deshizo]' : ' [hecho]')
+  : (a.usada ? ' [el usuario lo confirmó: hecho]' : ' [sin confirmar: no se ha hecho]')));
 
 function pintarBuscar() {
   const activo = buscarManual || pideBusqueda(inPlatica.value);
@@ -1083,16 +1149,23 @@ function verUltimoTurno() {
 async function pintarUso() {
   try {
     const u = await api('GET', '/platica/uso');
-    // Sin tipo de cambio se muestra en dólares, que es como cobra el proveedor.
-    const [monto, moneda] = u.mxn != null ? [u.mxn, 'MXN'] : [u.usd, 'USD'];
-    const costo = monto == null ? 'costo desconocido'
-      : monto > 0 && monto < 0.01 ? `menos de $0.01 ${moneda}` : `unos $${monto.toFixed(2)} ${moneda}`;
-    $('#pl-uso').textContent = `Este mes: ${u.mensajes} ${u.mensajes === 1 ? 'respuesta' : 'respuestas'}, ${costo}`;
-  } catch { $('#pl-uso').textContent = ''; }
+    const dinero = (n, moneda) => `${n > 0 && n < 0.01 ? 'menos de $0.01' : `$${n.toFixed(2)}`} ${moneda}`;
+    // Sin tipo de cambio se muestra solo en dólares, que es como cobra el proveedor.
+    $('#uso-gasto').textContent = u.usd == null ? 'Costo desconocido' : u.mxn == null ? dinero(u.usd, 'USD') : dinero(u.mxn, 'MXN');
+    $('#uso-usd').textContent = u.mxn == null ? '' : `(${dinero(u.usd, 'USD')})`;
+    for (const k of ['entrada', 'salida', 'peticiones', 'herramientas']) $(`#uso-${k}`).textContent = u[k].toLocaleString('es-MX');
+    $('#pl-ver-uso').hidden = false;
+  } catch { verUso(false); $('#pl-ver-uso').hidden = true; }
 }
+function verUso(abierto) {
+  $('#pl-uso').hidden = !abierto;
+  $('#pl-ver-uso').setAttribute('aria-expanded', abierto);
+}
+$('#pl-ver-uso').addEventListener('click', () => verUso($('#pl-uso').hidden));
 
 function cargarPlatica() {
   pintarPlatica();
+  posicionParaEnviar(); // si ya hay permiso, deja lista la señal para el primer mensaje
   pintarUso();
   // La vista sigue oculta mientras dura el zoom: acomodar cuando ya se vea.
   setTimeout(verUltimoTurno, 520);
@@ -1129,17 +1202,21 @@ formPlatica.addEventListener('submit', async e => {
   esperandoRespuesta = true;
   pintarPlatica();
   try {
+    const posicion = buscando ? {} : await posicionParaEnviar();
     // Con pláticas larguísimas basta el final; el servidor recorta aún más.
     const r = await api('POST', '/platica', {
-      mensajes: mensajes.slice(-200).map(({ role, content }) => ({ role, content })), buscar: buscando,
+      mensajes: mensajes.slice(-200).map(m => ({ role: m.role, content: m.content, eventos: eventosDe(m) })), buscar: buscando, ...posicion,
     });
-    mensajes.push({ role: 'assistant', content: r.texto, buscar: buscando, fuentes: r.fuentes, citadas: r.citadas, busquedas: r.busquedas });
+    mensajes.push({ role: 'assistant', content: r.texto, buscar: buscando, fuentes: r.fuentes, citadas: r.citadas, busquedas: r.busquedas, acciones: r.acciones });
+    if (r.acciones.length) refrescarTrasAccion();
   } catch (err) {
     mensajes.pop(); // sin respuesta no cuenta: el texto vuelve al cuadro para reintentar
     inPlatica.value = texto;
     buscarManual = manual;
     pintarBuscar();
-    aviso(`No hubo respuesta. ${err.message}`);
+    // Si se cortó la red, el servidor pudo alcanzar a crear o cambiar algo.
+    aviso(err instanceof TypeError ? 'Se cortó la conexión. Puede que sí se haya hecho: revise antes de reenviar.'
+      : `No hubo respuesta. ${err.message}`);
   }
   esperandoRespuesta = false;
   pintarPlatica();

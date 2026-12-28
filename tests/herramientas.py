@@ -1,0 +1,160 @@
+"""Autoprueba de las herramientas de la plática: modelo simulado y base temporal, sin red.
+
+    python tests/herramientas.py
+"""
+
+import asyncio
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
+import httpx
+
+import app
+import platica
+from herramientas import DEFINICIONES, ejecutar, utm
+
+os.environ["MODEL_API_KEY"] = "prueba"
+app.DB_PATH = Path(tempfile.mkdtemp()) / "prueba.db"
+with app.closing(app.db()) as con:
+    con.executescript(app.ESQUEMA)
+
+
+def llama(nombre, **args):
+    return {"type": "function_call", "call_id": nombre, "name": nombre, "arguments": json.dumps(args)}
+
+
+def dice(texto):
+    return {"type": "message", "content": [{"type": "output_text", "text": texto}]}
+
+
+async def platicar(*rondas, **extra):
+    """Cada ronda es la lista de items que «contesta» el modelo, o un código de error HTTP."""
+    pedidos = []
+
+    def modelo(peticion):
+        pedidos.append(json.loads(peticion.content))
+        r = rondas[min(len(pedidos), len(rondas)) - 1]
+        return httpx.Response(r) if isinstance(r, int) else httpx.Response(
+            200, json={"output": r, "usage": {"input_tokens": 10, "output_tokens": 1}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(modelo)) as c:
+        r = await platica.responder(c, [{"role": "user", "content": "x"}], definiciones=DEFINICIONES,
+                                    ejecutar=ejecutar, **extra)
+    return r, pedidos
+
+
+async def usar(accion):
+    """Lo que hace la página al tocar el botón."""
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app), base_url="http://x") as c:
+        if v := accion["revisar"]:  # la misma comprobación que hace la página
+            x = next(x for x in (await c.get("/api" + v["ruta"])).json() if x["id"] == v["id"])
+            assert v["valor"] and all(x[k] == y for k, y in v["valor"].items()), (x, v)
+        r = await c.request(accion["metodo"], "/api" + accion["ruta"], json=accion["cuerpo"])
+        assert r.is_success, r.text
+
+
+def kruger(lat, lon, central):
+    """UTM por otro método, para no comprobar la fórmula contra sí misma."""
+    from math import atan2, atanh, cos, cosh, radians, sin, sinh, sqrt
+    n = (1 / 298.257223563) / (2 - 1 / 298.257223563)
+    radio = 6378137 / (1 + n) * (1 + n**2 / 4 + n**4 / 64)
+    alfa = (n / 2 - 2 * n**2 / 3 + 5 * n**3 / 16, 13 * n**2 / 48 - 3 * n**3 / 5, 61 * n**3 / 240)
+    k = 2 * sqrt(n) / (1 + n)
+    s, dl = sin(radians(lat)), radians(lon - central)
+    t = sinh(atanh(s) - k * atanh(k * s))
+    xi, eta = atan2(t, cos(dl)), atanh(sin(dl) / sqrt(1 + t * t))
+    este = eta + sum(a * cos(2 * j * xi) * sinh(2 * j * eta) for j, a in enumerate(alfa, 1))
+    norte = xi + sum(a * sin(2 * j * xi) * cosh(2 * j * eta) for j, a in enumerate(alfa, 1))
+    return 500000 + 0.9996 * radio * este, 0.9996 * radio * norte
+
+
+KRUGER = kruger(28.636, -106.076, -105)
+
+
+async def main():
+    # Crear y deshacer; el resultado vuelve al modelo y los tokens se suman.
+    r, p = await platicar([llama("agregar_pendiente", texto="pilas")], [dice("Anotado.")])
+    assert r["texto"] == "Anotado." and r["uso"]["entrada"] == 20
+    assert r["uso"]["peticiones"] == 2 and r["uso"]["herramientas"] == 1
+    assert p[1]["input"][-1]["type"] == "function_call_output" and "pilas" in p[1]["input"][-1]["output"]
+    assert [x["texto"] for x in app.listar_pendientes()] == ["pilas"]
+    await usar(r["acciones"][0])
+    assert app.listar_pendientes() == []
+
+    # Editar conserva lo que no se mencionó, y deshacer restaura todo.
+    libro = app.crear_libro(app.Libro(titulo="Geodesia", autor="Torge", notas="cap. 3"))
+    nota = app.crear_nota(app.Nota(texto="hola", color="rosa"))
+    r, _ = await platicar([llama("cambiar_libro", id=libro["id"], estado="leyendo"),
+                           llama("cambiar_nota", id=nota["id"], texto="adiós")], [dice("ok")])
+    x = app.listar_libros()[0]
+    assert (x["autor"], x["notas"], x["estado"]) == ("Torge", "cap. 3", "leyendo")
+    assert app.listar_notas()[0]["color"] == "rosa"
+    for a in r["acciones"]:
+        await usar(a)
+    assert app.listar_libros()[0]["estado"] == "por-leer" and app.listar_notas()[0]["texto"] == "hola"
+
+    # Recordatorio: cambiar la fecha y volver.
+    r, _ = await platicar([llama("agregar_recordatorio", texto="junta", cuando="2026-12-31T17:00")], [dice("ok")])
+    assert "jueves 31/12/2026, 5:00 p.m." in r["acciones"][0]["texto"]
+    rec = app.listar_recordatorios()[0]
+    r, _ = await platicar([llama("cambiar_recordatorio", id=rec["id"], cuando="2027-01-01T09:30")], [dice("ok")])
+    assert app.listar_recordatorios()[0]["cuando"] == "2027-01-01T09:30"
+    await usar(r["acciones"][0])
+    assert app.listar_recordatorios()[0] == rec
+
+    # Borrar solo se propone; borra el botón.
+    r, p = await platicar([llama("proponer_borrar", tipo="nota", id=nota["id"])], [dice("Confirme.")])
+    assert len(app.listar_notas()) == 1 and "NO SE HA HECHO" in p[1]["input"][-1]["output"]
+    await usar(r["acciones"][0])
+    assert app.listar_notas() == []
+    assert not any("borrar" in d["name"] for d in DEFINICIONES if d["name"] != "proponer_borrar")
+
+    # Si el modelo falla después de cambiar algo, se informa (reintentar lo duplicaría).
+    r, _ = await platicar([llama("agregar_pendiente", texto="una vez")], 500)
+    assert len(r["acciones"]) == 1 and "no pude terminar" in r["texto"]
+    # Si falla sin haber cambiado nada, sí es un error, con lo gastado.
+    try:
+        await platicar([llama("consultar", que="pendientes")], 500)
+        raise AssertionError("debió fallar")
+    except platica.ErrorModelo as e:
+        assert e.uso["entrada"] == 10
+
+    # Un «demasiadas peticiones» suelto se reintenta una vez, sin repetir la herramienta.
+    platica.ESPERA_429 = 0
+    antes = len(app.listar_pendientes())
+    r, _ = await platicar([llama("agregar_pendiente", texto="otra")], 429, [dice("ok")])
+    assert r["texto"] == "ok" and len(app.listar_pendientes()) == antes + 1
+
+    # Errores: vuelven al modelo, sin acción y sin tumbar la plática.
+    for mala in (llama("cambiar_nota", id=999, texto="x"), llama("agregar_pendiente", texto=""),
+                 llama("agregar_nota", texto="x", color="negro"), llama("borrar_todo"), llama("consultar", que="../luz"),
+                 llama("agregar_pendiente", otro=1), llama("consultar_rgna", codigo="../../luz"),
+                 llama("consultar_lugar", lat=90, lon=0), {**llama("consultar"), "arguments": "{"}):
+        r, p = await platicar([mala], [dice("no pude")])
+        assert not r["acciones"] and "error" in p[1]["input"][-1]["output"], mala
+
+    # Ubicación: con posición da UTM; sin permiso ofrece el botón; bloqueada solo explica.
+    r, a = await ejecutar("mi_ubicacion", "{}", {"lat": 28.636, "lon": -106.076, "precision_m": 12.4})
+    # Referencia: serie de Krüger de sexto orden, calculada aparte.
+    assert a is None and r["precision_m"] == 12 and r["utm"]["zona"] == "13N", r
+    assert abs(r["utm"]["este"] - KRUGER[0]) < 0.2 and abs(r["utm"]["norte"] - KRUGER[1]) < 0.2, (r, KRUGER)
+    assert utm(-33.9, 18.4)["zona"] == "34S" and utm(-33.9, 18.4)["norte"] > 6_000_000
+    r, a = await ejecutar("mi_ubicacion", "{}", None, "sin-permiso")
+    assert "error" in r and a["metodo"] == "UBICACION"
+    assert (await ejecutar("mi_ubicacion", "{}", None, "denegada"))[1] is None
+
+    # Tope de rondas; en la última ya no puede pedir herramientas.
+    r, p = await platicar([llama("consultar", que="luz")])
+    assert len(p) == platica.MAX_RONDAS + 1 and p[-1]["tool_choice"] == "none"
+
+    # Con búsqueda en internet no recibe ninguna herramienta de JARVIS.
+    _, p = await platicar([dice("ok")], buscar=True)
+    assert [t["type"] for t in p[0]["tools"]] == ["web_search"]
+    print("ok")
+
+
+asyncio.run(main())

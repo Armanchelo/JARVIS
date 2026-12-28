@@ -6,7 +6,7 @@ rutas empiezan con /api/.
 - Datos personales (pendientes, notas, recordatorios, libros, ajustes) se guardan
   en la laptop, en data/jarvis.db (SQLite), para verlos igual desde cualquier
   dispositivo.
-- /api/sistema lee el estado del equipo directamente de /proc y /sys.
+- /api/sistema lee el estado del equipo directamente de /proc y /sys (en Windows, equipo_windows.py).
 - /api/info junta clima, tipo de cambio y sismos de servicios externos, con caché.
 - /api/platica conversa con el modelo de lenguaje (la personalidad está en platica.py).
 - /api/luz guarda el estado de la luz del escritorio (más adelante lo leerá un ESP32).
@@ -15,11 +15,13 @@ Las claves de servicios externos van en api/.env (ver .env.example).
 """
 
 import asyncio
+import functools
 import gzip
 import html
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import sqlite3
@@ -37,6 +39,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+import equipo_windows
 import platica  # también carga api/.env
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -69,7 +72,8 @@ CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)
 CREATE TABLE IF NOT EXISTS platica_uso (
     id INTEGER PRIMARY KEY, cuando TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     modelo TEXT NOT NULL, entrada INTEGER NOT NULL, en_cache INTEGER NOT NULL, salida INTEGER NOT NULL,
-    busquedas INTEGER NOT NULL DEFAULT 0);
+    busquedas INTEGER NOT NULL DEFAULT 0, peticiones INTEGER NOT NULL DEFAULT 1,
+    herramientas INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS campo_proyectos (
     id TEXT PRIMARY KEY, nombre TEXT NOT NULL,
     creado TEXT NOT NULL, actualizado TEXT NOT NULL);
@@ -124,9 +128,11 @@ async def lifespan(_app: FastAPI):
     platica.crear_perfil()
     with closing(db()) as con, con:
         con.executescript(ESQUEMA)
-        # Bases creadas antes de la búsqueda en internet.
-        if "busquedas" not in {c["name"] for c in con.execute("PRAGMA table_info(platica_uso)")}:
-            con.execute("ALTER TABLE platica_uso ADD COLUMN busquedas INTEGER NOT NULL DEFAULT 0")
+        # Bases creadas antes de estas columnas. Cada mensaje viejo hizo al menos una petición.
+        hay = {c["name"] for c in con.execute("PRAGMA table_info(platica_uso)")}
+        for columna, valor in (("busquedas", 0), ("peticiones", 1), ("herramientas", 0)):
+            if columna not in hay:
+                con.execute(f"ALTER TABLE platica_uso ADD COLUMN {columna} INTEGER NOT NULL DEFAULT {valor}")
     yield
     await client.aclose()
 
@@ -220,7 +226,13 @@ class Recordatorio(BaseModel):
 
 
 class RecordatorioCambio(BaseModel):
-    hecho: bool
+    texto: str | None = Field(None, min_length=1, max_length=500)
+    cuando: datetime | None = None
+    hecho: bool | None = None
+
+
+def _minutos(cuando: datetime) -> str:
+    return cuando.replace(tzinfo=None).isoformat(timespec="minutes")
 
 
 @app.get("/api/recordatorios")
@@ -230,16 +242,22 @@ def listar_recordatorios() -> list[dict]:
 
 @app.post("/api/recordatorios", status_code=201)
 def crear_recordatorio(r: Recordatorio) -> dict:
-    cuando = r.cuando.replace(tzinfo=None).isoformat(timespec="minutes")
     nuevo = ejecutar("INSERT INTO recordatorios (texto, cuando) VALUES (?, ?)",
-                     (r.texto.strip(), cuando))
+                     (r.texto.strip(), _minutos(r.cuando)))
     return filas("SELECT * FROM recordatorios WHERE id = ?", (nuevo,))[0]
 
 
 @app.patch("/api/recordatorios/{id_}")
 def cambiar_recordatorio(id_: int, c: RecordatorioCambio) -> dict:
-    exigir(ejecutar("UPDATE recordatorios SET hecho = ? WHERE id = ?", (int(c.hecho), id_)))
-    return filas("SELECT * FROM recordatorios WHERE id = ?", (id_,))[0]
+    if c.texto is not None:
+        exigir(ejecutar("UPDATE recordatorios SET texto = ? WHERE id = ?", (c.texto.strip(), id_)))
+    if c.cuando is not None:
+        exigir(ejecutar("UPDATE recordatorios SET cuando = ? WHERE id = ?", (_minutos(c.cuando), id_)))
+    if c.hecho is not None:
+        exigir(ejecutar("UPDATE recordatorios SET hecho = ? WHERE id = ?", (int(c.hecho), id_)))
+    r = filas("SELECT * FROM recordatorios WHERE id = ?", (id_,))
+    exigir(len(r))
+    return r[0]
 
 
 @app.delete("/api/recordatorios/{id_}", status_code=204)
@@ -307,25 +325,42 @@ def cambiar_luz(l: Luz) -> dict:
 class Mensaje(BaseModel):
     role: Literal["user", "assistant"]  # nunca "system": ese lo arma el servidor
     content: str = Field(min_length=1, max_length=20000)
+    eventos: list[str] = Field([], max_length=50)  # qué pasó con las acciones de esa respuesta
+
+
+class Posicion(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    precision_m: float = Field(ge=0)
 
 
 class Platica(BaseModel):
     mensajes: list[Mensaje] = Field(min_length=1, max_length=1000)
     buscar: bool = False  # solo si el usuario lo pidió para este mensaje
+    posicion: Posicion | None = None  # del navegador; al modelo solo le llega si la consulta
+    sin_posicion: Literal["sin-permiso", "denegada", "sin-senal"] = "sin-senal"
 
 
 @app.get("/api/platica/uso")
 async def uso_platica() -> dict:
-    """Mensajes y costo estimado del mes en curso. Los pesos van al tipo de cambio de hoy."""
-    usos = filas("SELECT modelo, COUNT(*) AS n, SUM(entrada) AS entrada, SUM(en_cache) AS en_cache, "
+    """Gasto calculado y uso del mes en curso. Los pesos van al tipo de cambio de hoy."""
+    usos = filas("SELECT modelo, SUM(peticiones) AS peticiones, SUM(herramientas) AS herramientas, SUM(entrada) AS entrada, SUM(en_cache) AS en_cache, "
                  "SUM(salida) AS salida, SUM(busquedas) AS busquedas FROM platica_uso "
                  "WHERE cuando >= date('now', 'localtime', 'start of month') GROUP BY modelo")
     costos = [platica.costo(u["modelo"], u["entrada"], u["en_cache"], u["salida"], u["busquedas"])
               for u in usos]
     usd = None if None in costos else sum(costos)
     cambio = await _con_cache("cambio", 60 * 60, _cambio)
-    return {"mensajes": sum(u["n"] for u in usos), "usd": usd,
+    return {**{k: sum(u[k] for u in usos) for k in ("entrada", "salida", "peticiones")},
+            "herramientas": sum(u["herramientas"] + u["busquedas"] for u in usos), "usd": usd,
             "mxn": usd * cambio["usd_mxn"] if cambio and usd is not None else None}
+
+
+def _anotar_uso(uso: dict) -> None:
+    ejecutar("INSERT INTO platica_uso (modelo, entrada, en_cache, salida, busquedas, peticiones, herramientas) "
+             "VALUES (?, ?, ?, ?, ?, ?, ?)",
+             (platica.MODELO, uso["entrada"], uso["en_cache"], uso["salida"], uso["busquedas"],
+              uso["peticiones"], uso["herramientas"]))
 
 
 @app.post("/api/platica")
@@ -334,15 +369,20 @@ async def platicar(p: Platica) -> dict:
     if p.mensajes[-1].role != "user":
         raise HTTPException(422, "El último mensaje debe ser del usuario.")
     try:
-        r = await platica.responder(client, [m.model_dump() for m in p.mensajes], p.buscar)
+        r = await platica.responder(client, [m.model_dump() for m in p.mensajes], p.buscar,
+                                    herramientas.DEFINICIONES, functools.partial(
+                                        herramientas.ejecutar, sin_posicion=p.sin_posicion,
+                                        posicion=p.posicion and p.posicion.model_dump()))
     except platica.ErrorModelo as e:
+        if e.uso and e.uso["entrada"]:
+            _anotar_uso(e.uso)
         raise HTTPException(502, str(e))
     uso = r["uso"]
-    ejecutar("INSERT INTO platica_uso (modelo, entrada, en_cache, salida, busquedas) VALUES (?, ?, ?, ?, ?)",
-             (platica.MODELO, uso["entrada"], uso["en_cache"], uso["salida"], uso["busquedas"]))
+    _anotar_uso(uso)
     if r["texto"] is None:
         raise HTTPException(502, "El modelo no alcanzó a contestar. Intente de nuevo.")
-    return {"texto": r["texto"], "fuentes": r["fuentes"], "citadas": r["citadas"], "busquedas": uso["busquedas"]}
+    return {"texto": r["texto"], "fuentes": r["fuentes"], "citadas": r["citadas"], "busquedas": uso["busquedas"],
+            "acciones": r["acciones"]}
 
 
 # --------------------------------------------------------------------- Sistema
@@ -401,15 +441,16 @@ def _servicio(nombre: str, usuario: bool) -> bool:
 
 
 def _sistema() -> dict:
-    # Fuera de Linux (computadora de desarrollo) /proc no existe: valores en 0.
+    quien = {"hora": datetime.now(timezone.utc).isoformat(), "equipo": platform.node()}
+    if os.name == "nt":
+        return quien | equipo_windows.leer()
     mem = {"MemTotal": 0, "MemAvailable": 0, "SwapTotal": 0, "SwapFree": 0} | _meminfo()
     zram = _leer("/sys/block/zram0/mm_stat").split()
     disco = shutil.disk_usage("/")
     carga = _leer("/proc/loadavg", "0 0 0").split()
     bat = "/sys/class/power_supply/BAT0"
     conservacion = next(Path("/sys/bus/platform/drivers/ideapad_acpi").glob("*/conservation_mode"), None)
-    return {
-        "hora": datetime.now(timezone.utc).isoformat(),
+    return quien | {
         "encendido_seg": int(float(_leer("/proc/uptime", "0").split()[0])),
         "memoria": {
             "total": mem["MemTotal"], "disponible": mem["MemAvailable"],
@@ -1508,3 +1549,6 @@ async def cambiar_ubicacion(u: Ubicacion) -> dict:
     guardar_ajuste("ubicacion_lon", str(lugar["longitude"]))
     _cache.pop("clima", None)
     return _ubicacion()
+
+
+import herramientas  # noqa: E402  al final, porque usa la app ya definida

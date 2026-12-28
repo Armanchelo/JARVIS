@@ -785,12 +785,19 @@ body.en-platica .pl-form { width: min(760px, calc(100vw - 28px)); }
   background: none;
   font-size: 15px; font-weight: 600;
 }
-.pl-cabecera button:hover { border-color: var(--led); }
+#pl-ver-uso { margin-left: auto; }
+.pl-cabecera button:hover, .pl-cabecera [aria-expanded="true"] { border-color: var(--led); }
 .pl-cabecera button:disabled, .pl-form button:disabled { opacity: .5; cursor: default; }
 .pl-mensajes { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 14px 4px; }
 .pl-mensaje { flex: none; margin: 0; max-width: 100%; overflow-wrap: anywhere; }
 .pl-mio { align-self: flex-end; max-width: 85%; padding: 8px 14px; border-radius: 14px; background: rgba(255, 231, 184, .16); white-space: pre-wrap; }
-.pl-uso { margin: 6px 4px 0; min-height: 21px; font-size: 14px; color: var(--texto-tenue); }
+/* Uso del mes: primero el gasto, luego los tokens y al final las peticiones */
+.pl-uso { margin: 0 4px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .14); font-size: 14px; line-height: 1.45; color: var(--texto-tenue); font-variant-numeric: tabular-nums; }
+.pl-uso p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0; }
+.pl-uso .pl-gasto { display: block; }
+.pl-gasto strong { font-size: 24px; line-height: 1.2; color: var(--led); }
+.pl-gasto a { color: inherit; }
+.pl-tokens b { font-size: 17px; color: var(--texto-claro); }
 
 /* Pensando: un pequeño reactor que gira */
 .pl-espera { display: flex; align-items: center; gap: 12px; color: var(--texto-tenue); }
@@ -824,6 +831,15 @@ body.en-platica .pl-form { width: min(760px, calc(100vw - 28px)); }
 .pl-jarvis pre code { padding: 0; background: none; overflow-wrap: normal; }
 .pl-jarvis .pl-fuentes { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .14); font-size: 14px; color: var(--texto-tenue); }
 .pl-fuentes ol { margin: 4px 0 0; }
+.pl-jarvis .pl-acciones { list-style: none; margin-top: 12px; padding: 0; display: grid; gap: 6px; }
+.pl-jarvis .pl-acciones li { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 6px 6px 6px 12px; border-radius: 10px; background: rgba(255, 255, 255, .06); font-size: 15px; }
+.pl-acciones span { min-width: 0; }
+.pl-acciones :is(button, strong) { flex: none; min-height: 36px; padding: 5px 14px; font-size: 15px; font-weight: 600; }
+.pl-jarvis .pl-acciones strong { color: var(--texto-tenue); }
+.pl-acciones button { border: 1px solid rgba(255, 255, 255, .3); border-radius: 8px; background: none; }
+.pl-acciones button:hover { border-color: var(--led); }
+.pl-acciones .pl-confirmar { border-color: transparent; background: var(--led); color: #2a1d05; }
+.pl-acciones button:disabled { opacity: .5; }
 .md-tabla { overflow-x: auto; border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; }
 .md-tabla table { width: 100%; border-collapse: collapse; font-size: 15px; overflow-wrap: normal; }
 .md-tabla :is(th, td) { padding: 8px 12px; min-width: 96px; text-align: left; vertical-align: top; }
