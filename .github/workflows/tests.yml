@@ -1,0 +1,30 @@
+name: Pruebas
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.15" }  # como el servidor (Fedora)
+          - { os: windows-latest, python: "3.14" }  # como la PC
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - run: python -m pip install -r api/requirements.txt
+      - run: python tests/test_tools.py
+      - run: python api/chat.py
+      - run: python api/windows_status.py
+      - run: node tests/markdown.mjs
+      - run: node tests/search-request.mjs

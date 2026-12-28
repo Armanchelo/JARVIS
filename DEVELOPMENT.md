@@ -82,6 +82,8 @@ py -m venv .venv
 .venv\Scripts\pip install -r api\requirements.txt
 ```
 
+Las versiones están fijas en `api/requirements.txt` (ahí dice cómo actualizarlas). GitHub corre las pruebas en cada push, en Linux y Windows (`.github/workflows/tests.yml`).
+
 `api/.env` no está en git. Solo hace falta para la plática (`MODEL_API_KEY`, ver `api/.env.example`); lo demás funciona sin él. El dueño lo crea a mano en cada equipo. La API lo lee al arrancar, también en Windows. Nunca se sube a git.
 
 ## 4. Correr JARVIS
