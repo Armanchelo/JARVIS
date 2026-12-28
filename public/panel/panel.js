@@ -23,11 +23,11 @@ function actualizar() {
     pedir(nombre, f);
   }
 }
-async function pedir(nombre, f) {
+async function pedir(nombre, f) {                                              // 20 s: la API espera hasta 15 a los servicios externos
   f.pidiendo = true;
   const antes = JSON.stringify([f.valor, f.falla]);
   try {
-    f.valor = await api('GET', '/' + nombre, undefined, AbortSignal.timeout(10e3));
+    f.valor = await api('GET', '/' + nombre, undefined, AbortSignal.timeout(20e3));
     f.hora = new Date(); f.falla = false;
   } catch { f.falla = true; }
   f.pidiendo = false;
@@ -262,14 +262,17 @@ function programar() {
 }
 function reposo(si) {
   document.body.classList.toggle('reposo', si);
-  if (si) { cancelAnimationFrame(descifra); $('#panel h1').textContent = enRueda[actual].nombre; reloj(); } else { actualizar(); titular(true); }
+  if (si) { cancelAnimationFrame(descifra); $('#panel h1').textContent = enRueda[actual].nombre; reloj(); } else { llenar(); actualizar(); titular(true); }
   programarTurno();
 }
+let desperto = false;                                                          // el toque que despierta no aprieta lo que había debajo
 function despertar(e) {
-  if (quieta()) { e.preventDefault(); e.stopPropagation(); reposo(false); }
+  desperto = quieta();
+  if (desperto) { e.preventDefault(); e.stopPropagation(); reposo(false); }
   programar();
 }
 addEventListener('pointerdown', despertar, true);
+addEventListener('click', e => { if (desperto) { desperto = false; e.preventDefault(); e.stopPropagation(); } }, true);
 addEventListener('keydown', despertar, true);
 addEventListener('input', programar, true);
 $('#reposar').onclick = () => reposo(true);
@@ -318,7 +321,7 @@ function reloj() {
   actualizar();
   const f = new Date(), hora = `${f.getHours()}:${String(f.getMinutes()).padStart(2, '0')}`;
   const fecha = f.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
-  if ($('#hora').textContent !== hora) proximo();
+  if ($('#hora').textContent !== hora) { proximo(); if (!quieta()) refrescar(); }  // «hace 2 h», «Hoy», «Venció»
   $('#hora').textContent = hora; $('#fecha').textContent = fecha;
   if (document.body.classList.contains('reposo')) { $('#centro b').textContent = hora; $('#centro span').textContent = fecha; }
 }
