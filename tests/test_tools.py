@@ -275,4 +275,12 @@ async def memoria():
         assert con.execute("SELECT count(*) FROM recuerdos").fetchone()[0] == len(textos())
 
 
+    # Otra página web abierta en el navegador no puede cambiar nada; JARVIS, Mary y curl sí.
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app), base_url="http://jarvis") as web:
+        for sitio, codigo in (("cross-site", 403), ("same-site", 403), ("same-origin", 200), (None, 200)):
+            r = await web.put("/api/luz", json={"encendida": True}, headers={"Sec-Fetch-Site": sitio} if sitio else {})
+            assert r.status_code == codigo, (sitio, r.status_code)
+        assert (await web.get("/api/luz", headers={"Sec-Fetch-Site": "cross-site"})).status_code == 200
+
+
 asyncio.run(main())

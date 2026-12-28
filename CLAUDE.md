@@ -88,7 +88,7 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | `/api/platica/personalidad`, `/api/platica/perillas/{id}` | GET: el perfil como lo recibe el modelo y las perillas con su significado. PUT `{valor}` cambia una perilla (0 a 100; la iniciativa es fija). |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 
-Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale.
+Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale. Además, los cambios (POST, PUT, PATCH, DELETE) que pide otra página web se rechazan con 403 (`solo_desde_jarvis`, por `Sec-Fetch-Site`).
 
 ## Ideas acordadas para después
 

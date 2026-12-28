@@ -1,6 +1,6 @@
 # Personalizar el cuarto
 
-Dónde se edita cada parte de la portada. Después de guardar cualquier archivo de `public/` basta con recargar la página con **Ctrl+Shift+R**. No hay que reiniciar nada.
+Dónde se edita cada parte de la portada. Después de guardar cualquier archivo de `public/` basta con recargar la página. No hay que reiniciar nada.
 
 ## Zonas (qué se puede tocar y a dónde lleva)
 

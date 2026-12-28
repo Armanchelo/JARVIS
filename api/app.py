@@ -35,7 +35,7 @@ from typing import Literal
 
 import httpx
 from urllib.parse import quote, urlparse
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
@@ -174,8 +174,19 @@ async def lifespan(_app: FastAPI):
     await client.aclose()
 
 
-app = FastAPI(title="JARVIS API", docs_url="/api/docs",
-              openapi_url="/api/openapi.json", lifespan=lifespan)
+async def solo_desde_jarvis(request: Request) -> None:
+    """Rechaza los cambios que pide otra página web abierta en el mismo navegador.
+
+    El navegador pone Sec-Fetch-Site y la página no puede falsificarlo. Los programas
+    (Mary, curl) no lo mandan y pasan.
+    """
+    if (request.method not in ("GET", "HEAD", "OPTIONS")
+            and request.headers.get("sec-fetch-site", "none") not in ("same-origin", "none")):
+        raise HTTPException(403, "JARVIS solo acepta cambios desde sus propias páginas.")
+
+
+app = FastAPI(title="JARVIS API", docs_url="/api/docs", openapi_url="/api/openapi.json",
+              lifespan=lifespan, dependencies=[Depends(solo_desde_jarvis)])
 
 
 @app.get("/api/salud")

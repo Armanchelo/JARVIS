@@ -24,12 +24,15 @@
 		# No publicar archivos internos del proyecto.
 		@interno path /.git /.git/* /docs /docs/* /development.txt /README.md /*/README.md /*/*/README.md /CLAUDE.md
 		respond @interno 404
+		header Cache-Control no-cache
 		file_server
 	}
 
 	# Portada de JARVIS y herramientas propias.
+	# no-cache: el navegador guarda los archivos, pero pregunta si cambiaron antes de usarlos.
 	handle {
 		root * {$HOME}/Projects/JARVIS/public
+		header Cache-Control no-cache
 		file_server
 	}
 
