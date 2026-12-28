@@ -19,24 +19,45 @@ const dato = nombre => fuentes[nombre].valor;
 function actualizar() {
   if (document.hidden || document.body.classList.contains('reposo')) return;
   for (const [nombre, f] of Object.entries(fuentes)) {
-    if (f.pidiendo || performance.now() < (f.sigue ?? 0) || f.aLaVista && !enRueda[actual].fuentes.includes(nombre)) continue;
+    if (f.pidiendo || f.cambiando || performance.now() < (f.sigue ?? 0) || f.aLaVista && !enRueda[actual].fuentes.includes(nombre)) continue;
     pedir(nombre, f);
   }
 }
 async function pedir(nombre, f) {                                              // 20 s: la API espera hasta 15 a los servicios externos
   f.pidiendo = true;
-  const antes = JSON.stringify([f.valor, f.falla]);
+  const antes = JSON.stringify([f.valor, f.falla]), cambios = f.cambios;
+  let nuevo;
   try {
-    f.valor = await api('GET', '/' + nombre, undefined, AbortSignal.timeout(20e3));
-    f.hora = new Date(); f.falla = false;
+    nuevo = await api('GET', '/' + nombre, undefined, AbortSignal.timeout(20e3));
+    f.falla = false;
   } catch { f.falla = true; }
   f.pidiendo = false;
+  if (f.cambios !== cambios) return;                                           // salió antes de un cambio: trae lo viejo; se vuelve a pedir
+  if (!f.falla) { f.hora = new Date(); if (JSON.stringify(nuevo) !== JSON.stringify(f.valor)) f.valor = nuevo; }  // sin cambios se conserva: los botones apuntan a esos objetos
   f.sigue = performance.now() + 1000 * (f.falla ? REINTENTO : f.cada);
   $('#enlace').textContent = f.falla ? 'JARVIS no responde' : 'JARVIS en línea';
   $('#enlace').className = f.falla ? 'caido' : '';
   if (JSON.stringify([f.valor, f.falla]) === antes) return;
   if (nombre === 'recordatorios') proximo();
   if (enRueda[actual].fuentes.includes(nombre)) refrescar();
+}
+
+// Cambia algo en JARVIS. Se ve al tocar; si falla, regresa a como estaba, lo dice y vuelve a preguntar.
+const enviando = new Set();
+let aviso = '';
+async function cambiar(nombre, metodo, ruta, que, objeto, cambio) {
+  if (enviando.has(ruta)) return;
+  const f = fuentes[nombre], antes = { ...objeto };
+  const pinta = () => { proximo(); refrescar(); };
+  enviando.add(ruta); f.cambiando = (f.cambiando ?? 0) + 1; f.cambios = (f.cambios ?? 0) + 1;
+  aviso = ''; Object.assign(objeto, cambio); pinta();
+  try { Object.assign(objeto, await api(metodo, ruta, cambio, AbortSignal.timeout(10e3))); }
+  catch (e) {
+    Object.assign(objeto, antes); f.sigue = 0;
+    aviso = `No se pudo cambiar «${que.length > 40 ? que.slice(0, 39) + '…' : que}». ${e instanceof TypeError || e.name === 'TimeoutError' ? 'JARVIS no responde.' : e.message}`;
+  }
+  enviando.delete(ruta); f.cambiando--;
+  pinta(); actualizar();
 }
 function proximo() {
   const r = siguiente(dato('recordatorios') ?? [], new Date());
@@ -49,6 +70,13 @@ const nota = texto => h('p', { class: 'nota' }, texto);
 const medidor = (nombre, valor, parte) => h('div', {},
   h('div', { class: 'lectura' }, h('span', {}, nombre), h('span', { class: 'dato' }, valor)),
   h('div', { class: 'medidor' }, h('i', { class: parte >= .9 ? 'critico' : parte >= .75 ? 'alto' : '', style: { width: `${Math.min(100, parte * 100)}%` } })));
+const recien = new Set();                                                      // lo marcado en esta visita sigue a la vista, para corregir un toque
+const tarea = (nombre, t, detalle, clase = '') => {
+  const ruta = `/${nombre}/${t.id}`;
+  return h('button', { class: `fila marco ${clase}`, role: 'checkbox', 'aria-checked': String(!!t.hecho), 'aria-busy': String(enviando.has(ruta)), 'data-ruta': ruta,
+    onclick() { recien.add(ruta); cambiar(nombre, 'PATCH', ruta, t.texto, t, { hecho: !t.hecho }); } },
+  h('i', { class: 'casilla' }), h('span', {}, t.texto, detalle && h('small', {}, detalle)));
+};
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 
 const minutos = iso => { const [hh, mm] = iso.slice(11, 16).split(':'); return 60 * hh + +mm; };
@@ -65,14 +93,20 @@ function arcoSol(sale, mete) {                                                 /
 const SECTORES = [
   { id: 'casa', nombre: 'Casa', fuentes: ['luz'], icono: '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>',
     centro: () => dato('luz').encendida ? ['1', 'luz encendida'] : ['0', 'luces encendidas'],
-    panel: () => [fila('Luz del escritorio', dato('luz').encendida ? 'Encendida' : 'Apagada'), nota('Aquí irán apareciendo los demás aparatos conforme los conecte.')] },
+    panel: () => [
+      h('button', { class: 'fila luz marco', 'aria-pressed': String(dato('luz').encendida), 'aria-busy': String(enviando.has('/luz')), 'data-ruta': '/luz',
+        onclick() { const l = dato('luz'); cambiar('luz', 'PUT', '/luz', 'Luz del escritorio', l, { encendida: !l.encendida }); },
+        innerHTML: `${icono('<path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0v1h-7z"/>')}<span>Luz del escritorio: ${dato('luz').encendida ? 'encendida' : 'apagada'}</span>` }),
+      nota('Aquí irán apareciendo los demás aparatos conforme los conecte.')] },
   { id: 'agenda', nombre: 'Agenda', fuentes: ['pendientes', 'recordatorios'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>',
     centro() { const n = dato('pendientes').filter(p => !p.hecho).length; return [n, n === 1 ? 'pendiente' : 'pendientes']; },
     panel() {
-      const ahora = new Date(), filas = [
-        ...dato('recordatorios').filter(r => !r.hecho).map(r => h('div', { class: `renglon${new Date(r.cuando) < ahora ? ' vencido' : ''}` },
-          h('span', {}, r.texto, h('small', {}, (new Date(r.cuando) < ahora ? 'Venció: ' : '') + cuandoTexto(r.cuando))))),
-        ...dato('pendientes').filter(p => !p.hecho).map(p => fila(p.texto))];
+      const ahora = new Date(), visibles = nombre => dato(nombre).filter(t => !t.hecho || recien.has(`/${nombre}/${t.id}`)), filas = [
+        ...visibles('recordatorios').sort((a, b) => a.cuando.localeCompare(b.cuando)).map(r => {
+          const vencido = !r.hecho && new Date(r.cuando) < ahora;
+          return tarea('recordatorios', r, (vencido ? 'Venció: ' : '') + cuandoTexto(r.cuando), vencido ? 'vencido' : '');
+        }),
+        ...visibles('pendientes').sort((a, b) => b.id - a.id).map(p => tarea('pendientes', p))];
       return filas.length ? filas : [nota('Todo al día.')];
     } },
   { id: 'cielo', nombre: 'Cielo', fuentes: ['info'], icono: '<circle cx="9" cy="9" r="3.5"/><path d="M9 2v1.5M2 9h1.5M4 4l1 1M14 4l-1 1M8 20h9a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10 2A3 3 0 0 0 8 20z"/>',
@@ -165,22 +199,25 @@ function colocar() {
 
 function pintar() {                                                            // al llegar a un sector
   $('#contenido').className = 'entra';
+  recien.clear(); aviso = '';
   llenar(); $('#contenido').scrollTop = 0;
   if (!calma.matches) $('#pulso').animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(64px)', opacity: 0 }], { duration: 450, fill: 'forwards' });
   titular(true);
   actualizar();
 }
 function refrescar() {                                                         // llegaron datos: sin animar ni perder el lugar
-  const c = $('#contenido'), y = c.scrollTop;
+  const c = $('#contenido'), y = c.scrollTop, foco = c.contains(document.activeElement) && document.activeElement.dataset.ruta;
   c.className = '';
   llenar(); c.scrollTop = y;
+  if (foco) c.querySelector(`[data-ruta="${foco}"]`)?.focus({ preventScroll: true });
   titular(false);
 }
 function llenar() {
   const s = enRueda[actual], f = fuentes[s.fuentes.find(n => fuentes[n].falla)], falta = s.fuentes.some(n => fuentes[n].valor === undefined);
   $('#contenido').replaceChildren(...(falta ? [h('p', { class: 'nota' }, f ? 'JARVIS no respondió. Se vuelve a intentar solo.' : 'Cargando…')] : s.panel().filter(Boolean)));
-  $('#viejo').hidden = !f || falta;
-  if (f && !falta) $('#viejo').textContent = `No se pudo actualizar. Datos de las ${fmtHora.format(f.hora)}`;
+  $('#viejo').hidden = !aviso && (!f || falta);
+  if (aviso) $('#viejo').textContent = aviso;
+  else if (f && !falta) $('#viejo').textContent = `No se pudo actualizar. Datos de las ${fmtHora.format(f.hora)}`;
 }
 function titular(anima) {
   if (document.body.classList.contains('reposo')) return;
@@ -262,7 +299,7 @@ function programar() {
 }
 function reposo(si) {
   document.body.classList.toggle('reposo', si);
-  if (si) { cancelAnimationFrame(descifra); $('#panel h1').textContent = enRueda[actual].nombre; reloj(); } else { llenar(); actualizar(); titular(true); }
+  if (si) { recien.clear(); aviso = ''; cancelAnimationFrame(descifra); $('#panel h1').textContent = enRueda[actual].nombre; reloj(); } else { llenar(); actualizar(); titular(true); }
   programarTurno();
 }
 let desperto = false;                                                          // el toque que despierta no aprieta lo que había debajo
