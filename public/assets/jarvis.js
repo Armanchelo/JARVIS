@@ -4,6 +4,7 @@
 // #/pizarron, #/servidor, #/herramientas, #/libros o #/platica para que "atrás" funcione.
 
 import { ZONAS } from '../zones.js';
+import { ejecutarAccion, fuentes, posicionParaEnviar, preguntar, resumir } from './chat.js';
 import { CLIMA, api, cuandoTexto, duracion, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from './common.js';
 import { markdown } from './markdown.js';
 import { pideBusqueda } from './search-request.js';
@@ -979,14 +980,6 @@ function pintarPlatica() {
   verUltimoTurno();
 }
 
-/** Al pie de una respuesta con búsqueda: de dónde salió, o que no hay fuentes. */
-function fuentes(m) {
-  if (!m.buscar) return null;
-  if (!m.fuentes.length) return h('p', { class: 'pl-fuentes' }, m.busquedas ? 'Buscó en internet, pero no dio ninguna fuente.' : 'No llegó a buscar en internet.');
-  return h('div', { class: 'pl-fuentes' }, m.citadas ? 'Fuentes citadas' : 'Páginas consultadas (no indicó cuáles usó)', h('ol', {}, m.fuentes.map(f =>
-    h('li', {}, h('a', { href: f.url, target: '_blank', rel: 'noopener' }, f.titulo), ` ${new URL(f.url).hostname.replace(/^www\./, '')}`))));
-}
-
 /** Lo que JARVIS hizo (con Deshacer) o propone (espera el botón). Viene del servidor, no del texto del modelo. */
 function acciones(m) {
   if (!m.acciones?.length) return null;
@@ -995,44 +988,19 @@ function acciones(m) {
       : h('button', { type: 'button', class: a.boton === 'Deshacer' ? '' : 'pl-confirmar', onclick: e => usarAccion(a, e.target) }, a.boton))));
 }
 
-// Ubicación: se lee al enviar, solo si el navegador ya tiene el permiso. Nunca se pide sola:
-// si JARVIS la necesita, aparece un botón.
-let ubicacionPermitida = false; // Safari puede seguir diciendo "prompt" después de aceptar
-const leerPosicion = espera => new Promise((ok, mal) => {
-  if (!navigator.geolocation) return mal(new Error('Este navegador no da la ubicación (hace falta HTTPS).'));
-  navigator.geolocation.getCurrentPosition(
-    ({ coords: c }) => { ubicacionPermitida = true; ok({ lat: c.latitude, lon: c.longitude, precision_m: c.accuracy }); },
-    e => mal(new Error(e.code === 1 ? 'El navegador no dio permiso. Revise los ajustes del sitio.' : 'No hubo señal de ubicación. Intente de nuevo.')),
-    { enableHighAccuracy: true, timeout: espera, maximumAge: 60000 });
-});
-
-async function posicionParaEnviar() {
-  let permiso = 'prompt';
-  try { permiso = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch { /* navegador viejo */ }
-  if (permiso === 'denied') return { sin_posicion: 'denegada' };
-  if (permiso !== 'granted' && !ubicacionPermitida) return { sin_posicion: 'sin-permiso' };
-  try { return { posicion: await leerPosicion(6000) }; } catch { return { sin_posicion: 'sin-senal' }; }
-}
-
 async function usarAccion(a, boton) {
   boton.disabled = true;
   try {
     await intentar(async () => {
       if (a.metodo === 'UBICACION') {
-        await leerPosicion(20000);
+        await ejecutarAccion(a);
         // La pregunta vuelve al cuadro para enviarla de nuevo, ya con la ubicación.
         if (!inPlatica.value) inPlatica.value = mensajes.findLast(m => m.role === 'user')?.content ?? '';
         pintarBuscar();
         inPlatica.focus();
         return;
       }
-      if (a.revisar) {
-        const x = (await api('GET', a.revisar.ruta)).find(e => e.id === a.revisar.id);
-        if (!x || Object.entries(a.revisar.valor).some(([k, v]) => x[k] !== v)) {
-          throw new Error('Ese elemento cambió o ya no existe; no toqué nada.');
-        }
-      }
-      return api(a.metodo, a.ruta, a.cuerpo);
+      return ejecutarAccion(a);
     }, `No se pudo ${a.boton.toLowerCase()}.`);
     a.usada = true;
     boton.replaceWith(h('strong', {}, a.listo));
@@ -1106,22 +1074,12 @@ function verMemoria(abierta) {
 }
 $('#pl-ver-memoria').addEventListener('click', () => verMemoria($('#pl-memoria').hidden));
 
-/** Manda la plática a resumir. `keepalive` deja que termine aunque se cierre la página (máximo 64 KB). */
 function resumirPlatica() {
   if (mensajes.length < 4 || mensajes.length <= resumidos) return; // un solo turno no da para resumen
   resumidos = mensajes.length;
-  // Lo que salió de internet no entra: una página no debe poder escribir en la memoria.
-  const lista = mensajes.slice(-40).map(m => ({ role: m.role, content: m.buscar ? '(Contestó con una búsqueda en internet.)' : m.content, eventos: eventosDe(m) }));
-  const cuerpo = () => JSON.stringify({ platica: platicaId, mensajes: lista });
-  while (lista.length > 1 && new Blob([cuerpo()]).size > 60000) lista.shift();
-  fetch('/api/platica/resumen', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: cuerpo() }).catch(() => { resumidos = 0; });
+  resumir(platicaId, mensajes).catch(() => { resumidos = 0; });
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) resumirPlatica(); });
-
-/** Lo que el modelo debe saber de sus acciones anteriores. */
-const eventosDe = m => (m.acciones ?? []).slice(0, 50).map(a => a.texto + (a.boton === 'Deshacer'
-  ? (a.usada ? ' [el usuario lo deshizo]' : ' [hecho]')
-  : (a.usada ? ' [el usuario lo confirmó: hecho]' : ' [sin confirmar: no se ha hecho]')));
 
 function pintarBuscar() {
   const activo = buscarManual || pideBusqueda(inPlatica.value);
@@ -1199,12 +1157,8 @@ formPlatica.addEventListener('submit', async e => {
   verMemoria(false);
   pintarPlatica();
   try {
-    const posicion = buscando ? {} : await posicionParaEnviar();
-    // Con pláticas larguísimas basta el final; el servidor recorta aún más.
-    const r = await api('POST', '/platica', {
-      mensajes: mensajes.slice(-200).map(m => ({ role: m.role, content: m.content, eventos: eventosDe(m) })), platica: platicaId, buscar: buscando, ...posicion,
-    });
-    mensajes.push({ role: 'assistant', content: r.texto, buscar: buscando, fuentes: r.fuentes, citadas: r.citadas, busquedas: r.busquedas, acciones: r.acciones });
+    const r = await preguntar(platicaId, mensajes, buscando);
+    mensajes.push(r);
     if (r.acciones.length) refrescarTrasAccion();
   } catch (err) {
     mensajes.pop(); // sin respuesta no cuenta: el texto vuelve al cuadro para reintentar

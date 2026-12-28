@@ -1,6 +1,7 @@
 // Panel de pared: una rueda de herramientas con datos de JARVIS. Plan: docs/plan-panel.md
 
 import { CLIMA, api, cuandoTexto, duracion, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from '../assets/common.js';
+import { crearPlatica } from './chat.js';
 import { MAX, MIN, faseLuna, hacia, revisarAjustes, sectorEn, siguiente, vuelta } from './logic.js';
 
 const $ = s => document.querySelector(s);
@@ -78,6 +79,14 @@ const tarea = (nombre, t, detalle, clase = '') => {
     onclick() { recien.add(ruta); cambiar(nombre, 'PATCH', ruta, t.texto, t, { hecho: !t.hecho }); } },
   h('i', { class: 'casilla' }), h('span', {}, t.texto, detalle && h('small', {}, detalle)));
 };
+const platica = crearPlatica({
+  avisar(texto) { aviso = texto; }, enReposo: () => quieta(),
+  pinta() { if (enRueda && !quieta()) { refrescar(); programar(); } },
+  cambio() {                                                                   // JARVIS pudo tocar cualquiera de estos
+    for (const n of ['pendientes', 'recordatorios', 'notas', 'luz']) { fuentes[n].cambios = (fuentes[n].cambios ?? 0) + 1; fuentes[n].sigue = 0; }
+    refrescar(); actualizar();
+  },
+});
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 
 const minutos = iso => { const [hh, mm] = iso.slice(11, 16).split(':'); return 60 * hh + +mm; };
@@ -110,6 +119,8 @@ const SECTORES = [
         ...visibles('pendientes').sort((a, b) => b.id - a.id).map(p => tarea('pendientes', p))];
       return filas.length ? filas : [nota('Todo al día.')];
     } },
+  { id: 'platica', nombre: 'Plática', fuentes: [], icono: '<path d="M4 4h16v12H11l-5 4v-4H4zM8 9h8M8 12h5"/>',
+    centro: platica.centro, panel: () => platica.nodos },
   { id: 'cielo', nombre: 'Cielo', fuentes: ['info'], icono: '<circle cx="9" cy="9" r="3.5"/><path d="M9 2v1.5M2 9h1.5M4 4l1 1M14 4l-1 1M8 20h9a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10 2A3 3 0 0 0 8 20z"/>',
     centro() { const c = dato('info').clima; return c ? [`${Math.round(c.actual.temperature_2m)}°`, (CLIMA[c.actual.weather_code] ?? 'Clima').toLowerCase()] : ['--', 'sin clima']; },
     panel() {
@@ -203,8 +214,10 @@ function pintar() {                                                            /
   recien.clear(); aviso = '';
   llenar(); $('#contenido').scrollTop = 0;
   if (!calma.matches) $('#pulso').animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(64px)', opacity: 0 }], { duration: 450, fill: 'forwards' });
+  if (enRueda[actual].id === 'platica') platica.alUltimo();
   titular(true);
   actualizar();
+  programarTurno();
 }
 function refrescar() {                                                         // llegaron datos: sin animar ni perder el lugar
   const c = $('#contenido'), y = c.scrollTop, foco = c.contains(document.activeElement) && document.activeElement.dataset.ruta;
@@ -215,7 +228,8 @@ function refrescar() {                                                         /
 }
 function llenar() {
   const s = enRueda[actual], f = fuentes[s.fuentes.find(n => fuentes[n].falla)], falta = s.fuentes.some(n => fuentes[n].valor === undefined);
-  $('#contenido').replaceChildren(...(falta ? [h('p', { class: 'nota' }, f ? 'JARVIS no respondió. Se vuelve a intentar solo.' : 'Cargando…')] : s.panel().filter(Boolean)));
+  const c = $('#contenido'), nodos = falta ? [h('p', { class: 'nota' }, f ? 'JARVIS no respondió. Se vuelve a intentar solo.' : 'Cargando…')] : s.panel().filter(Boolean);
+  if (nodos.length !== c.children.length || nodos.some((n, i) => n !== c.children[i])) c.replaceChildren(...nodos);  // la plática es siempre la misma: moverla cerraría el teclado
   $('#viejo').hidden = !aviso && (!f || falta);
   if (aviso) $('#viejo').textContent = aviso;
   else if (f && !falta) $('#viejo').textContent = `No se pudo actualizar. Datos de las ${fmtHora.format(f.hora)}`;
@@ -286,21 +300,28 @@ let ultima = 0;
 // Sin uso: rota entre herramientas y, más tarde, reposa. La barra de abajo muestra cuánto falta para rotar.
 let espera, turno;
 const abierto = () => !$('#personalizar').hidden, quieta = () => document.body.classList.contains('reposo');
+const platicando = () => enRueda[actual].id === 'platica' && platica.enUso();     // mientras se platica no rota
 function programarTurno() {
   const barra = $('#turno i');
   clearTimeout(turno); barra.getAnimations().forEach(a => a.cancel());
-  if (!ajustes.rotar || quieta() || abierto()) return;
+  $('#turno').hidden = !ajustes.rotar || platicando();
+  if ($('#turno').hidden || quieta() || abierto()) return;
   barra.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], ajustes.rotar * 1000);
-  turno = setTimeout(() => { if (!dedo) girarA((actual + 1) % N); programarTurno(); }, ajustes.rotar * 1000);
+  turno = setTimeout(() => { if (!dedo && !platicando()) girarA((actual + 1) % N); programarTurno(); }, ajustes.rotar * 1000);
 }
 function programar() {
   clearTimeout(espera);
-  if (ajustes.descanso) espera = setTimeout(() => { if (abierto()) personalizar(false); reposo(true); }, ajustes.descanso * 1000);
+  espera = setTimeout(() => {
+    if (platica.esperando()) return programar();
+    if (!ajustes.descanso) return platica.cerrar();                            // sin reposo, la plática igual se cierra
+    if (abierto()) personalizar(false);
+    reposo(true);
+  }, (ajustes.descanso || 300) * 1000);
   programarTurno();
 }
 function reposo(si) {
   document.body.classList.toggle('reposo', si);
-  if (si) { recien.clear(); aviso = ''; cancelAnimationFrame(descifra); $('#panel h1').textContent = enRueda[actual].nombre; reloj(); } else { llenar(); actualizar(); titular(true); }
+  if (si) { platica.cerrar(); recien.clear(); aviso = ''; cancelAnimationFrame(descifra); $('#panel h1').textContent = enRueda[actual].nombre; reloj(); } else { llenar(); actualizar(); titular(true); }
   programarTurno();
 }
 let desperto = false;                                                          // el toque que despierta no aprieta lo que había debajo
@@ -363,14 +384,23 @@ function reloj() {
   $('#hora').textContent = hora; $('#fecha').textContent = fecha;
   if (document.body.classList.contains('reposo')) { $('#centro b').textContent = hora; $('#centro span').textContent = fecha; }
 }
+// Al escribir, el teclado tapa la parte de abajo: el lienzo no se encoge y el panel se acomoda en lo que queda libre.
+let ancho = 0, alto = 0;
 function escalar() {
-  const e = Math.min(innerWidth / 1280, innerHeight / 800);
+  const escribe = document.activeElement?.tagName === 'INPUT', v = visualViewport;
+  if (!escribe || innerWidth !== ancho) { ancho = innerWidth; alto = innerHeight; }
+  const e = Math.min(ancho / 1280, alto / 800), tapa = escribe && v.scale < 1.01 ? (alto - v.height - v.offsetTop - (alto - 800 * e) / 2) / e : 0;
+  $('#lienzo').style.top = `${alto / 2}px`;
   $('#lienzo').style.transform = `scale(${e}) translate(-50%,-50%)`;
+  document.body.classList.toggle('escribe', tapa > 80);
+  $('#panel').style.setProperty('--teclado', `${Math.round(tapa)}px`);
+  if (tapa > 80) platica.alUltimo();
 }
-addEventListener('resize', escalar);
+addEventListener('resize', escalar); for (const e of ['focusin', 'focusout']) addEventListener(e, () => setTimeout(() => { escalar(); programarTurno(); }));
+visualViewport.addEventListener('resize', escalar); visualViewport.addEventListener('scroll', escalar);
 escalar();
 
-armar();
+platica.pintar(); armar();
 const inicial = enRueda.findIndex(s => '#' + s.id === location.hash);
 if (inicial > 0) { angulo = -inicial * PASO; colocar(); }
 reloj(); setInterval(reloj, 1000);

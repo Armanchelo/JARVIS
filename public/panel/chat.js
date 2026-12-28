@@ -1,0 +1,95 @@
+// La plática del panel. Solo vive en esta página: al pasar a reposo se cierra y queda el resumen, como en la portada.
+
+import { ejecutarAccion, fuentes, preguntar, resumir } from '../assets/chat.js';
+import { h } from '../assets/common.js';
+import { markdown } from '../assets/markdown.js';
+import { pideBusqueda } from '../assets/search-request.js';
+
+const ESPERA = 180e3;                                                          // con herramientas, el modelo contesta varias veces
+const cortada = e => e instanceof TypeError || e.name === 'TimeoutError';
+
+/** avisar(texto) muestra un error; pinta() rehace el centro; cambio() avisa que JARVIS pudo tocar datos; enReposo() si nadie mira. */
+export function crearPlatica({ avisar, pinta, cambio, enReposo }) {
+  let mensajes = [], id, resumidos = 0, esperando = '', manual = false;
+
+  const lista = h('ul', { id: 'mensajes', 'aria-live': 'polite' });
+  const inp = h('input', { 'aria-label': 'Mensaje para JARVIS', autocomplete: 'off', maxLength: 8000, enterKeyHint: 'send', oninput: () => barra() });
+  const globo = h('button', { type: 'button', class: 'globo', 'aria-label': 'Buscar en internet', onclick() { manual = !manual; barra(); inp.focus(); },
+    innerHTML: '<svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5.5 5.5 5.5 12.5 0 18M12 3c-5.5 5.5-5.5 12.5 0 18"/></svg>' });
+  const enviar = h('button', {}, 'Enviar');
+  const terminar = h('button', { type: 'button', id: 'terminar', class: 'marco', onclick: () => cerrar() }, 'Terminar');
+  const forma = h('form', { onsubmit: pregunta }, globo, inp, enviar);
+  const nodos = [terminar, lista, forma];
+
+  const buscar = () => manual || pideBusqueda(inp.value);
+  function barra() {
+    globo.setAttribute('aria-pressed', String(buscar()));
+    inp.placeholder = buscar() ? '¿Qué busco?' : 'Escribe aquí';
+    enviar.disabled = globo.disabled = inp.readOnly = !!esperando;
+  }
+  function pintar() {
+    lista.replaceChildren(...mensajes.map(m => m.role === 'user' ? h('li', { class: 'mio' }, m.content)
+      : h('li', { class: 'suyo' }, markdown(m.content), fuentes(m), acciones(m))));
+    if (!mensajes.length) lista.append(h('li', { class: 'nota' }, 'Escribe para empezar. Al terminar o pasar a reposo se cierra y solo queda un resumen breve.'));
+    if (esperando) lista.append(h('li', { class: 'nota' }, esperando));
+    terminar.hidden = !mensajes.length || !!esperando;
+    barra(); alUltimo(); pinta();
+  }
+  const alUltimo = () => { const m = [...lista.querySelectorAll('.mio')].at(-1); lista.scrollTop = m ? m.offsetTop : 0; };  // una respuesta larga se lee desde su inicio
+
+  const acciones = m => m.acciones?.length ? h('ul', { class: 'acciones' }, m.acciones.map(a => h('li', {}, h('span', {}, a.texto),
+    a.usada ? h('strong', {}, a.listo) : h('button', { type: 'button', class: a.boton === 'Deshacer' ? 'marco' : 'confirmar', onclick: e => usar(a, e.currentTarget) }, a.boton)))) : null;
+  async function usar(a, boton) {
+    boton.disabled = true; avisar('');
+    try {
+      await ejecutarAccion(a);
+      a.usada = true; boton.replaceWith(h('strong', {}, a.listo));
+      if (a.metodo === 'UBICACION') { inp.value ||= mensajes.findLast(m => m.role === 'user')?.content ?? ''; barra(); }  // para enviarla de nuevo, ya con la ubicación
+    } catch (e) {
+      boton.disabled = false;
+      avisar(cortada(e) ? 'JARVIS no respondió. Puede que sí se haya hecho.' : `No se pudo ${a.boton.toLowerCase()}. ${e.message}`);
+    }
+    cambio();
+  }
+
+  async function pregunta(e) {
+    e.preventDefault();
+    const texto = inp.value.trim(), conBusqueda = buscar(), eraManual = manual;
+    if (!texto || esperando) return;
+    if (!mensajes.length) id = Date.now();
+    mensajes.push({ role: 'user', content: texto });
+    inp.value = ''; manual = false; esperando = conBusqueda ? 'Buscando en internet…' : 'Pensando…';
+    if (matchMedia('(hover: none)').matches) inp.blur();                       // baja el teclado para leer la respuesta
+    avisar(''); pintar();
+    try {
+      const r = await preguntar(id, mensajes, conBusqueda, AbortSignal.timeout(ESPERA));
+      mensajes.push(r);
+      if (r.acciones.length) cambio();
+    } catch (err) {                                                            // sin respuesta no cuenta: el texto vuelve para reintentar
+      mensajes.pop(); inp.value = texto; manual = eraManual;
+      if (cortada(err)) cambio();
+      avisar(cortada(err) ? 'Se cortó la conexión. Puede que sí se haya hecho: revisa antes de reenviar.' : `No hubo respuesta. ${err.message}`);
+    }
+    esperando = '';
+    if (enReposo()) cerrar(); else pintar();
+  }
+
+  function guardar() {
+    if (mensajes.length < 4 || mensajes.length <= resumidos) return;           // un solo turno no da para resumen
+    resumidos = mensajes.length;
+    resumir(id, mensajes).catch(() => { resumidos = 0; });
+  }
+  function cerrar() {
+    if (esperando) return;                                                     // al llegar la respuesta se vuelve a revisar
+    guardar();
+    mensajes = []; resumidos = 0; inp.value = ''; manual = false; avisar(''); pintar();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) guardar(); });
+
+  return {
+    nodos, pintar, cerrar, alUltimo,
+    esperando: () => !!esperando,
+    enUso: () => !!(esperando || mensajes.length || inp.value || document.activeElement === inp),
+    centro: () => esperando ? ['···', 'pensando'] : mensajes.length ? [mensajes.length, mensajes.length === 1 ? 'mensaje' : 'mensajes'] : ['Hola', 'toca para escribirme'],
+  };
+}
