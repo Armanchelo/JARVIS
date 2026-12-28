@@ -8,6 +8,7 @@ rutas empiezan con /api/.
   dispositivo.
 - /api/sistema lee el estado del equipo directamente de /proc y /sys.
 - /api/info junta clima, tipo de cambio y sismos de servicios externos, con caché.
+- /api/platica conversa con el modelo de lenguaje (la personalidad está en platica.py).
 - /api/luz guarda el estado de la luz del escritorio (más adelante lo leerá un ESP32).
 
 Las claves de servicios externos van en api/.env (ver .env.example).
@@ -36,6 +37,8 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+import platica  # también carga api/.env
+
 RAIZ = Path(__file__).resolve().parent.parent
 DB_PATH = RAIZ / "data" / "jarvis.db"
 CAMPO_DIR = RAIZ / "data" / "campo"  # fotos de las Notas de campo de SHParro
@@ -63,6 +66,10 @@ CREATE TABLE IF NOT EXISTS libros (
     estado TEXT NOT NULL DEFAULT 'por-leer', notas TEXT NOT NULL DEFAULT '',
     actualizado TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS platica_uso (
+    id INTEGER PRIMARY KEY, cuando TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    modelo TEXT NOT NULL, entrada INTEGER NOT NULL, en_cache INTEGER NOT NULL, salida INTEGER NOT NULL,
+    busquedas INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS campo_proyectos (
     id TEXT PRIMARY KEY, nombre TEXT NOT NULL,
     creado TEXT NOT NULL, actualizado TEXT NOT NULL);
@@ -114,8 +121,12 @@ def exigir(cambiadas: int) -> None:
 async def lifespan(_app: FastAPI):
     DB_PATH.parent.mkdir(exist_ok=True)
     CAMPO_DIR.mkdir(exist_ok=True)
+    platica.crear_perfil()
     with closing(db()) as con, con:
         con.executescript(ESQUEMA)
+        # Bases creadas antes de la búsqueda en internet.
+        if "busquedas" not in {c["name"] for c in con.execute("PRAGMA table_info(platica_uso)")}:
+            con.execute("ALTER TABLE platica_uso ADD COLUMN busquedas INTEGER NOT NULL DEFAULT 0")
     yield
     await client.aclose()
 
@@ -289,6 +300,49 @@ def leer_luz() -> dict:
 def cambiar_luz(l: Luz) -> dict:
     guardar_ajuste("luz_escritorio", "1" if l.encendida else "0")
     return {"encendida": l.encendida}
+
+
+# --------------------------------------------------------------------- Plática
+
+class Mensaje(BaseModel):
+    role: Literal["user", "assistant"]  # nunca "system": ese lo arma el servidor
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class Platica(BaseModel):
+    mensajes: list[Mensaje] = Field(min_length=1, max_length=1000)
+    buscar: bool = False  # solo si el usuario lo pidió para este mensaje
+
+
+@app.get("/api/platica/uso")
+async def uso_platica() -> dict:
+    """Mensajes y costo estimado del mes en curso. Los pesos van al tipo de cambio de hoy."""
+    usos = filas("SELECT modelo, COUNT(*) AS n, SUM(entrada) AS entrada, SUM(en_cache) AS en_cache, "
+                 "SUM(salida) AS salida, SUM(busquedas) AS busquedas FROM platica_uso "
+                 "WHERE cuando >= date('now', 'localtime', 'start of month') GROUP BY modelo")
+    costos = [platica.costo(u["modelo"], u["entrada"], u["en_cache"], u["salida"], u["busquedas"])
+              for u in usos]
+    usd = None if None in costos else sum(costos)
+    cambio = await _con_cache("cambio", 60 * 60, _cambio)
+    return {"mensajes": sum(u["n"] for u in usos), "usd": usd,
+            "mxn": usd * cambio["usd_mxn"] if cambio and usd is not None else None}
+
+
+@app.post("/api/platica")
+async def platicar(p: Platica) -> dict:
+    """Contesta el último mensaje. La plática la guarda el navegador; aquí solo se anotan los tokens."""
+    if p.mensajes[-1].role != "user":
+        raise HTTPException(422, "El último mensaje debe ser del usuario.")
+    try:
+        r = await platica.responder(client, [m.model_dump() for m in p.mensajes], p.buscar)
+    except platica.ErrorModelo as e:
+        raise HTTPException(502, str(e))
+    uso = r["uso"]
+    ejecutar("INSERT INTO platica_uso (modelo, entrada, en_cache, salida, busquedas) VALUES (?, ?, ?, ?, ?)",
+             (platica.MODELO, uso["entrada"], uso["en_cache"], uso["salida"], uso["busquedas"]))
+    if r["texto"] is None:
+        raise HTTPException(502, "El modelo no alcanzó a contestar. Intente de nuevo.")
+    return {"texto": r["texto"], "fuentes": r["fuentes"], "citadas": r["citadas"], "busquedas": uso["busquedas"]}
 
 
 # --------------------------------------------------------------------- Sistema

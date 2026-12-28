@@ -1,0 +1,30 @@
+# Plan: capa conversacional
+
+JARVIS platica, opina y (más adelante) recuerda y usa sus propias herramientas. Un solo usuario. Una fase no empieza hasta que el dueño prueba la anterior.
+
+## Principios
+
+1. Solo responde. Nunca escribe primero ni propone plática.
+2. Solo afirma cosas del dueño que estén en el perfil o en los hechos guardados.
+3. Todo lo que recuerda se puede ver, editar y borrar.
+4. Habla de usted. El tono es el del JARVIS de las películas.
+
+## Decisiones
+
+- **Modelo:** Muse Spark 1.3 por API de pago por uso, con `httpx`. Se cambia en `api/.env`.
+- **Datos:** la misma SQLite (`data/jarvis.db`). El perfil es texto, `data/perfil.md`.
+- **Hechos relevantes:** se mandan todos los vigentes; las categorías son para ordenar la vista.
+- **Niveles:** A guarda solo y ofrece deshacer (incluye cambios de estado dichos con claridad). B pregunta (sensible, terceros, ambiguo o borrar). C no guarda (desahogos). «Recuerda que…» manda sobre la regla.
+- **Pláticas:** no se guardan completas. Un resumen de 2 o 3 líneas por plática; entran los últimos 5 y caducan a los 30 días. Borrar un hecho borra el resumen de la plática de donde salió.
+- **Internet:** solo busca si el dueño lo pide en ese mensaje (globo o «busca en internet…»). El servidor no le da la herramienta en los demás. Siempre muestra las fuentes.
+- **MCP:** todavía no. Se adopta cuando haya un segundo cliente.
+- **RPP:** el inicio de sesión queda fuera del chat.
+
+## Fases
+
+1. **Inspección.** Hecha.
+2. **Chat, perfil y personalidad.** En prueba. Barra en el cuarto, `api/platica.py`, perillas fijas, formato, búsqueda en internet y registro de costo.
+3. **Herramientas existentes.** Primero consultar, luego crear y editar. Por confirmar: crear y editar directo con «Deshacer», y pedir confirmación solo para borrar.
+4. **Hechos y resúmenes.** Niveles A/B/C, actualizar sin duplicar, caducidad, respaldo diario de la base y vista mínima (ver y borrar).
+5. **Vista de memoria completa.** Editar hechos, ver perfil y perillas.
+6. **Ajuste de perillas por plática** y pulido de tono.

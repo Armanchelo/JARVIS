@@ -1,9 +1,11 @@
 // JARVIS — landing del cuarto.
-// Una sola página: el cuarto (foto con zonas) y cuatro vistas. Al tocar un objeto,
+// Una sola página: el cuarto (foto con zonas) y sus vistas. Al tocar un objeto,
 // la foto hace zoom hacia él y aparece su vista, sin recargar. La URL cambia a
-// #/pizarron, #/servidor, #/herramientas o #/libros para que "atrás" funcione.
+// #/pizarron, #/servidor, #/herramientas, #/libros o #/platica para que "atrás" funcione.
 
 import { ZONAS } from '../zonas.js';
+import { markdown } from './markdown.js';
+import { pideBusqueda } from './pide-busqueda.js';
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
@@ -79,6 +81,7 @@ const vistas = {
   servidor: { cargar: abrirServidor, salir: cerrarServidor },
   herramientas: { cargar: cargarHerramientas },
   libros: { cargar: cargarLibros },
+  platica: { cargar: cargarPlatica },
 };
 let vistaActual = null;
 let pushPropio = false;
@@ -118,6 +121,7 @@ async function abrir(nombre, { animar = true } = {}) {
   vistaActual = nombre;
   pausarParalaje();
   document.body.classList.add('en-vista');
+  document.body.classList.toggle('en-platica', nombre === 'platica');
   $('#pista').classList.add('oculta');
 
   if (!animar) escena.style.transition = 'none';
@@ -136,7 +140,8 @@ async function abrir(nombre, { animar = true } = {}) {
     volver.classList.add('visible');
   });
   vista.scrollTop = 0;
-  volver.focus({ preventScroll: true });
+  // En la plática el foco se queda en la barra, donde ya se está escribiendo.
+  if (document.activeElement !== inPlatica) volver.focus({ preventScroll: true });
 }
 
 async function cerrar({ animar = true } = {}) {
@@ -144,6 +149,7 @@ async function cerrar({ animar = true } = {}) {
   const nombre = vistaActual;
   vistaActual = null;
   vistas[nombre].salir?.();
+  if (nombre === 'platica') inPlatica.blur();
   const vista = $(`#vista-${nombre}`);
   vista.classList.remove('visible');
   volver.classList.remove('visible');
@@ -154,8 +160,8 @@ async function cerrar({ animar = true } = {}) {
   escena.style.transform = '';
   escena.classList.remove('enfocada');
   if (!animar) { escena.offsetHeight; escena.style.transition = ''; }
-  document.body.classList.remove('en-vista');
-  if (animar) zonaDe(nombre).focus({ preventScroll: true });
+  document.body.classList.remove('en-vista', 'en-platica');
+  if (animar) zonaDe(nombre)?.focus({ preventScroll: true });
 }
 
 function vistaDelHash() {
@@ -1025,13 +1031,135 @@ async function cargarLibros() {
   catch (e) { aviso(`No se pudieron cargar los libros. ${e.message}`); }
 }
 
+// ================================================================= Plática
+
+// La plática vive solo aquí: sobrevive a volver al cuarto, pero no a recargar.
+let mensajes = [];
+let esperandoRespuesta = false;
+let buscarManual = false; // botón del globo; vale para un solo mensaje
+let buscando = false;
+const formPlatica = $('#form-platica');
+const inPlatica = $('#in-platica');
+const logPlatica = $('#pl-mensajes');
+
+function pintarPlatica() {
+  logPlatica.replaceChildren(...(mensajes.length
+    ? mensajes.map(m => m.role === 'user'
+      ? h('p', { class: 'pl-mensaje pl-mio' }, h('span', { class: 'sr' }, 'Usted: '), m.content)
+      : h('div', { class: 'pl-mensaje pl-jarvis' }, h('span', { class: 'sr' }, 'JARVIS: '), markdown(m.content), fuentes(m)))
+    : [h('p', { class: 'vacio' }, 'Escriba para empezar. La plática se borra al recargar la página.')]));
+  if (esperandoRespuesta) logPlatica.append(h('p', { class: 'pl-mensaje pl-espera' }, h('span', { class: 'pl-reactor', 'aria-hidden': 'true' }), buscando ? 'Buscando en internet…' : 'Pensando…'));
+  $('#pl-enviar').disabled = $('#pl-nueva').disabled = inPlatica.readOnly = esperandoRespuesta;
+  $('#pl-nueva').hidden = !mensajes.length;
+  verUltimoTurno();
+}
+
+/** Al pie de una respuesta con búsqueda: de dónde salió, o que no hay fuentes. */
+function fuentes(m) {
+  if (!m.buscar) return null;
+  if (!m.fuentes.length) return h('p', { class: 'pl-fuentes' }, m.busquedas ? 'Buscó en internet, pero no dio ninguna fuente.' : 'No llegó a buscar en internet.');
+  return h('div', { class: 'pl-fuentes' }, m.citadas ? 'Fuentes citadas' : 'Páginas consultadas (no indicó cuáles usó)', h('ol', {}, m.fuentes.map(f =>
+    h('li', {}, h('a', { href: f.url, target: '_blank', rel: 'noopener' }, f.titulo), ` ${new URL(f.url).hostname.replace(/^www\./, '')}`))));
+}
+
+function pintarBuscar() {
+  const activo = buscarManual || pideBusqueda(inPlatica.value);
+  $('#pl-buscar').setAttribute('aria-pressed', activo);
+  inPlatica.placeholder = activo ? '¿Qué busco en internet?' : 'Platicar con JARVIS';
+  return activo;
+}
+$('#pl-buscar').addEventListener('click', () => {
+  buscarManual = !buscarManual;
+  pintarBuscar();
+  inPlatica.focus();
+  abrirPlatica();
+});
+
+/** Deja la última pregunta arriba: una respuesta larga se lee desde su inicio. */
+function verUltimoTurno() {
+  logPlatica.scrollTop = ($$('.pl-mio', logPlatica).at(-1)?.offsetTop ?? 0) - 14;
+}
+
+async function pintarUso() {
+  try {
+    const u = await api('GET', '/platica/uso');
+    // Sin tipo de cambio se muestra en dólares, que es como cobra el proveedor.
+    const [monto, moneda] = u.mxn != null ? [u.mxn, 'MXN'] : [u.usd, 'USD'];
+    const costo = monto == null ? 'costo desconocido'
+      : monto > 0 && monto < 0.01 ? `menos de $0.01 ${moneda}` : `unos $${monto.toFixed(2)} ${moneda}`;
+    $('#pl-uso').textContent = `Este mes: ${u.mensajes} ${u.mensajes === 1 ? 'respuesta' : 'respuestas'}, ${costo}`;
+  } catch { $('#pl-uso').textContent = ''; }
+}
+
+function cargarPlatica() {
+  pintarPlatica();
+  pintarUso();
+  // La vista sigue oculta mientras dura el zoom: acomodar cuando ya se vea.
+  setTimeout(verUltimoTurno, 520);
+}
+
+// La barra vive en el cuarto. Se abre al tocarla o escribir, no al pasar con Tab.
+function abrirPlatica() {
+  if (vistaActual) return;
+  history.pushState(null, '', '#/platica');
+  pushPropio = true;
+  abrir('platica');
+}
+inPlatica.addEventListener('click', abrirPlatica);
+inPlatica.addEventListener('input', () => { pintarBuscar(); abrirPlatica(); });
+
+// El panel termina donde empieza la barra, que crece con el texto y sube con el teclado del celular.
+const medidaPlatica = (nombre, px) => document.documentElement.style.setProperty(nombre, `${Math.max(0, px)}px`);
+new ResizeObserver(() => medidaPlatica('--barra', formPlatica.offsetHeight)).observe(formPlatica);
+const vv = window.visualViewport;
+const medirTeclado = () => medidaPlatica('--teclado', vv.scale > 1.01 ? 0 : innerHeight - vv.height - vv.offsetTop);
+vv?.addEventListener('resize', medirTeclado);
+vv?.addEventListener('scroll', medirTeclado);
+
+formPlatica.addEventListener('submit', async e => {
+  e.preventDefault();
+  const texto = inPlatica.value.trim();
+  if (!texto || esperandoRespuesta) return;
+  buscando = pintarBuscar();
+  const manual = buscarManual;
+  mensajes.push({ role: 'user', content: texto });
+  inPlatica.value = '';
+  buscarManual = false;
+  pintarBuscar();
+  esperandoRespuesta = true;
+  pintarPlatica();
+  try {
+    // Con pláticas larguísimas basta el final; el servidor recorta aún más.
+    const r = await api('POST', '/platica', {
+      mensajes: mensajes.slice(-200).map(({ role, content }) => ({ role, content })), buscar: buscando,
+    });
+    mensajes.push({ role: 'assistant', content: r.texto, buscar: buscando, fuentes: r.fuentes, citadas: r.citadas, busquedas: r.busquedas });
+  } catch (err) {
+    mensajes.pop(); // sin respuesta no cuenta: el texto vuelve al cuadro para reintentar
+    inPlatica.value = texto;
+    buscarManual = manual;
+    pintarBuscar();
+    aviso(`No hubo respuesta. ${err.message}`);
+  }
+  esperandoRespuesta = false;
+  pintarPlatica();
+  pintarUso();
+});
+// Enter envía y Mayús+Enter baja de línea; en el celular Enter solo baja de línea.
+inPlatica.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || matchMedia('(hover: none)').matches) return;
+  e.preventDefault();
+  formPlatica.requestSubmit();
+});
+$('#pl-nueva').addEventListener('click', () => { mensajes = []; pintarPlatica(); inPlatica.focus(); });
+
 // ================================================================== Inicio
 
 const inicial = vistaDelHash();
 if (inicial) abrir(inicial, { animar: false }); else revelarZonas();
 
 // ?medir → herramienta para sacar los límites de una zona nueva
-if (new URLSearchParams(location.search).has('medir')) import('./medir.js');
+if (new URLSearchParams(location.search).has('medir')) { formPlatica.hidden = true; import('./medir.js'); }
 
 api('GET', '/luz').then(r => pintarLuz(r.encendida)).catch(() => {});
 estadoServidor();

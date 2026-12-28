@@ -38,7 +38,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 
 ## La landing: el cuarto
 
-`public/index.html` es una foto del cuarto del dueño con objetos interactivos. Es una sola página (sin recargas); cada objeto abre una "vista" con zoom hacia él. La URL usa hash (`#/pizarron`, `#/servidor`, `#/herramientas`, `#/libros`), así que el botón atrás funciona y se puede entrar directo a una vista.
+`public/index.html` es una foto del cuarto del dueño con objetos interactivos. Es una sola página (sin recargas); cada objeto abre una "vista" con zoom hacia él. La URL usa hash (`#/pizarron`, `#/servidor`, `#/herramientas`, `#/libros`, `#/platica`), así que el botón atrás funciona y se puede entrar directo a una vista.
 
 | Objeto en la foto | Vista | Qué muestra |
 |---|---|---|
@@ -46,6 +46,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 | Laptop | `#/servidor` | Estado del equipo (RAM, swap/zram, CPU y temperatura, disco, batería, Wi-Fi, servicios). Se actualiza cada 5 s. En la foto, la pantalla muestra barras en vivo. |
 | Los dos monitores | abre `/shparro/` | Un solo objeto. Al tocarlos, zoom y luego abren SHParro directamente (su `destino` en `zonas.js` es `/shparro/`, no una vista). En la foto, el monitor izquierdo muestra un widget con hora, fecha y clima, y el derecho los iconos de las herramientas (lee `/shparro/tools.json`; `icon` es un nombre del sprite `/shparro/assets/icons.svg`). La vista `#/herramientas` (con los dos monitores y la lista de páginas, incluido `public/herramientas.json`) sigue en el código pero ya no se abre desde el cuarto. |
 | Libros (repisa) | `#/libros` | Librero por estado: leyendo, por leer, leídos, abandonados. |
+| Barra «Platicar con JARVIS» (abajo al centro, no es un objeto de la foto) | `#/platica` | Plática con JARVIS. Al tocarla o escribir se despliega el panel sobre ella. Las respuestas llevan formato (`assets/markdown.js`). |
 | Apagador | — | Prende/apaga la luz LED del escritorio en la foto (efecto visual) y guarda el estado en `/api/luz`. |
 
 **Detalles de implementación:**
@@ -63,7 +64,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 
 ## Datos
 
-Todo lo personal se guarda en la laptop, en `data/jarvis.db` (SQLite, fuera de git; tablas `pendientes`, `notas`, `recordatorios`, `libros`, `ajustes` y, para las Notas de campo de SHParro, `campo_proyectos`, `campo_notas`, `campo_imagenes`). Las fotos de campo son archivos en `data/campo/`. Así se ve igual desde la laptop y el iPhone. **Respalda `data/` completo** (base de datos y fotos) si se va a reinstalar algo.
+Todo lo personal se guarda en la laptop, en `data/jarvis.db` (SQLite, fuera de git; tablas `pendientes`, `notas`, `recordatorios`, `libros`, `ajustes`, `platica_uso` y, para las Notas de campo de SHParro, `campo_proyectos`, `campo_notas`, `campo_imagenes`). Las fotos de campo son archivos en `data/campo/`. Así se ve igual desde la laptop y el iPhone. **Respalda `data/` completo** (base de datos y fotos) si se va a reinstalar algo.
 
 Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 
@@ -82,6 +83,7 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | `/api/espacio/elementos`, `/api/espacio/avisos`, `/api/espacio/clima` | Para "Cielo GNSS" de SHParro: elementos GP de GPS, GLONASS, Galileo y BeiDou (CelesTrak, copia de 6 h en `data/gnss_elementos.json`, que sobrevive a los reinicios; tras un rechazo espera 2 h y tras una falla de red 5 min, porque CelesTrak bloquea la IP si se insiste); estado de GPS y NANU leídos del Operational Advisory de NAVCEN (caché 1 h); clima espacial de NOAA SWPC con un indicador de riesgo para RTK (caché 10 min). Sin red se sirve la última copia. |
 | `/api/espacio/tierra/base`, `/api/espacio/tierra/diaria?fecha=AAAA-MM-DD` | Imágenes de la Tierra de NASA GIBS para el globo de "Cielo GNSS". GIBS prohíbe guardarlas; aquí se guardan en memoria (solo la última diaria) y en el navegador (la base 1 año, la diaria 2 días). |
 | `/api/rpp/login`, `/api/rpp/inmueble`, `/api/rpp/agregado`, `/api/rpp/inscripcion`, `/api/rpp/logout` | Visor de escrituras del RPP de Chihuahua de SHParro. Un predio a la vez: login (el usuario escribe sus credenciales; no se guardan), inmueble por folio real, y PDF del agregado y de la inscripción. La sesión del RPP vive en memoria. Base configurable con `RPP_BASE` (el RPP migró a `/pruebas/`). Imita `RPP Downloader.py`; no replica el barrido de `main.py`. |
+| `/api/platica`, `/api/platica/uso` | POST `{mensajes, buscar}`: contesta con el modelo de lenguaje (Muse Spark, API de Meta). El navegador guarda la plática; el servidor arma el prompt y solo anota tokens y búsquedas (`platica_uso`). Solo con `buscar: true` el modelo recibe la búsqueda web de Meta; la respuesta trae `fuentes`. GET `uso`: respuestas y costo estimado del mes, en dólares y en pesos. |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 
 Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale.
@@ -102,13 +104,18 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `public/index.html` | La landing del cuarto (foto, capas en perspectiva y zonas) y las cuatro vistas. |
 | `public/zonas.js` | Zonas clicables del cuarto y a dónde llevan. |
 | `public/assets/jarvis.css`, `jarvis.js`, `medir.js` | Estilos y lógica de la landing; herramienta `?medir`. |
+| `public/assets/markdown.js` | Markdown mínimo y seguro (sin `innerHTML`) para la plática. Prueba: `node tests/markdown.mjs`. |
+| `public/assets/pide-busqueda.js` | Detecta «busca en internet…» en el mensaje; equivale a tocar el globo. Prueba: `node tests/pide-busqueda.mjs`. |
 | `public/assets/cuarto-{h,v}-4k.webp`, `cuarto-{h,v}-fondo.webp` | Las fotos horizontal y vertical en 4K, y sus fondos desenfocados. |
 | `public/assets/fonts/` | Fuentes locales (`fonts.css`). |
 | `public/herramientas.json` | Proyectos propios que aparecen en el monitor derecho (`nombre`, `descripcion`, `ruta`, `icono` opcional). |
 | `api/app.py` | Backend FastAPI. Todas las rutas empiezan con `/api/`. |
+| `api/platica.py` | Personalidad (reglas y perillas), perfil, precios y llamada al modelo. Autoprueba: `python platica.py`. |
 | `api/requirements.txt` | Dependencias de Python (se instalan en `.venv/`). |
-| `api/.env` | Claves y secretos (no existe hasta que se cree; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
+| `api/.env` | Claves y secretos, p. ej. `MODEL_API_KEY` (no existe hasta que se cree; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
 | `data/jarvis.db` | Datos personales (SQLite). En `.gitignore`. |
+| `data/perfil.md` | Perfil que escribe el dueño; JARVIS solo lo lee. La API crea la plantilla si falta y nunca lo sobrescribe. |
+| `docs/plan-platica.md` | Plan por fases de la capa conversacional y decisiones acordadas. |
 | `data/gnss_elementos.json` | Última copia de las órbitas GNSS. Se puede borrar: se vuelve a descargar. |
 | `Caddyfile` | Configuración de Caddy. |
 | `systemd/*.service` | Unidades de usuario. Están enlazadas desde `~/.config/systemd/user/`. |

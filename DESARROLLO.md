@@ -82,7 +82,7 @@ py -m venv .venv
 .venv\Scripts\pip install -r api\requirements.txt
 ```
 
-`api/.env` no está en git. Hoy no hace falta, porque ninguna API externa usa clave. Si algún día hay claves, el dueño las copia a mano desde el servidor. Nunca se suben a git.
+`api/.env` no está en git. Solo hace falta para la plática (`MODEL_API_KEY`, ver `api/.env.example`); lo demás funciona sin él. El dueño lo crea a mano en cada equipo. La API lo lee al arrancar, también en Windows. Nunca se sube a git.
 
 ## 4. Correr JARVIS
 

@@ -78,6 +78,18 @@
   </button>
   <p class="pista" id="pista">Toca el pizarrón, la laptop, los monitores, los libros o el apagador.</p>
 
+  <!-- Barra para platicar: siempre visible en el cuarto; al usarla se despliega #vista-platica encima. -->
+  <form class="pl-form" id="form-platica">
+    <button type="button" id="pl-buscar" aria-pressed="false" aria-label="Buscar en internet" title="Buscar en internet">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5.5 5.5 5.5 12.5 0 18M12 3c-5.5 5.5-5.5 12.5 0 18"/></g></svg>
+    </button>
+    <label class="sr" for="in-platica">Mensaje para JARVIS</label>
+    <textarea id="in-platica" rows="1" maxlength="8000" placeholder="Platicar con JARVIS" required></textarea>
+    <button type="submit" id="pl-enviar" aria-label="Enviar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </form>
+
   <!-- ============================ Vistas ============================ -->
   <button class="volver" id="volver" type="button" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -173,6 +185,18 @@
         <button type="button" class="boton" id="nuevo-libro">Agregar libro</button>
       </header>
       <div id="repisas"></div>
+    </div>
+  </section>
+
+  <!-- Plática -->
+  <section class="vista" id="vista-platica" data-vista="platica" hidden aria-labelledby="t-platica">
+    <div class="platica">
+      <header class="pl-cabecera">
+        <h1 id="t-platica">JARVIS</h1>
+        <button type="button" id="pl-nueva" hidden>Nueva plática</button>
+      </header>
+      <div class="pl-mensajes" id="pl-mensajes" role="log" aria-live="polite" tabindex="0" aria-label="Mensajes"></div>
+      <p class="pl-uso" id="pl-uso"></p>
     </div>
   </section>
 

@@ -14,7 +14,7 @@
 //                pantalla. Ej: 'Póster: mi colección de cómics'
 //
 //    destino     A dónde lleva al tocarla:
-//                  '#/pizarron', '#/servidor', '#/herramientas', '#/libros'
+//                  '#/pizarron', '#/servidor', '#/herramientas', '#/libros', '#/platica'
 //                        → abre esa vista con zoom (sin recargar la página)
 //                  'luz' → prende/apaga la luz del escritorio
 //                  '/shparro/tools/cem-elevation/'   → una página de este servidor
