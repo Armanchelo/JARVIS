@@ -3,9 +3,9 @@
 // la foto hace zoom hacia él y aparece su vista, sin recargar. La URL cambia a
 // #/pizarron, #/servidor, #/herramientas, #/libros o #/platica para que "atrás" funcione.
 
-import { ZONAS } from '../zonas.js';
+import { ZONAS } from '../zones.js';
 import { markdown } from './markdown.js';
-import { pideBusqueda } from './pide-busqueda.js';
+import { pideBusqueda } from './search-request.js';
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
@@ -86,7 +86,7 @@ const vistas = {
 let vistaActual = null;
 let pushPropio = false;
 
-// Las zonas se crean a partir de zonas.js (ahí se agregan o editan).
+// Las zonas se crean a partir de zones.js (ahí se agregan o editan).
 const DESTINOS_VISTA = /^#\/(.+)$/;
 for (const [i, z] of ZONAS.entries()) {
   const vista = z.destino.match(DESTINOS_VISTA)?.[1];
@@ -216,12 +216,12 @@ addEventListener('keydown', e => {
 // ================================================================ El cuarto
 
 // Una foto por orientación. Todas las coordenadas están en píxeles de la foto original.
-// Si se cambia una foto, hay que volver a medir superficies, luz y las zonas (en zonas.js).
+// Si se cambia una foto, hay que volver a medir superficies, luz y las zonas (en zones.js).
 //   superficies: esquinas (sup-izq, sup-der, inf-der, inf-izq) donde se dibujan las vistas previas
 //   luz:         la tira LED y el área que ilumina
 const ESCENAS = {
   horizontal: {
-    foto: 'assets/cuarto-h-4k.webp', fondo: 'assets/cuarto-h-fondo.webp', ancho: 5504, alto: 3072,
+    foto: 'assets/room-h-4k.webp', fondo: 'assets/room-h-background.webp', ancho: 5504, alto: 3072,
     superficies: {
       pizarron: [[1658, 853], [2212, 878], [2274, 1750], [1761, 1760]],
       laptop: [[1995.5, 1481], [2294.6, 1453.5], [2311.5, 1608], [2015, 1658]],
@@ -235,7 +235,7 @@ const ESCENAS = {
     },
   },
   vertical: {
-    foto: 'assets/cuarto-v-4k.webp', fondo: 'assets/cuarto-v-fondo.webp', ancho: 3600, alto: 6400,
+    foto: 'assets/room-v-4k.webp', fondo: 'assets/room-v-background.webp', ancho: 3600, alto: 6400,
     superficies: {
       pizarron: [[102, 2152], [882, 2233], [937, 3340], [255, 3355]],
       laptop: [[558, 3017], [975, 2980], [993, 3190], [592, 3262]],
@@ -919,7 +919,7 @@ async function cargarHerramientas() {
   if (herramientasCargadas) return;
   const [sh, otros] = await Promise.allSettled([
     fetch('/shparro/tools.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()),
-    fetch('herramientas.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()),
+    fetch('projects.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()),
   ]);
   const base = new URL('/shparro/', location.origin);
   $('#apps-shparro').replaceChildren(...(sh.status === 'fulfilled'
@@ -930,7 +930,7 @@ async function cargarHerramientas() {
   const lista = otros.status === 'fulfilled' ? otros.value : [];
   $('#apps-otros').replaceChildren(...(lista.length
     ? lista.map(t => tarjetaApp({ href: t.ruta, icono: t.icono, nombre: t.nombre, descripcion: t.descripcion }))
-    : [h('p', { class: 'vacio' }, 'Aquí aparecerán tus próximos proyectos. Para agregar uno, añádelo a public/herramientas.json.')]));
+    : [h('p', { class: 'vacio' }, 'Aquí aparecerán tus próximos proyectos. Para agregar uno, añádelo a public/projects.json.')]));
   herramientasCargadas = sh.status === 'fulfilled';
 }
 
@@ -938,7 +938,7 @@ async function previaHerramientas() {
   try {
     const [sh, otros] = await Promise.all([
       fetch('/shparro/tools.json').then(r => r.json()),
-      fetch('herramientas.json').then(r => r.json())]);
+      fetch('projects.json').then(r => r.json())]);
     previaMonitor([
       ...sh.map(t => ({ icono: t.icon, nombre: t.shortName || t.name })),
       ...otros.map(t => ({ icono: t.icono, nombre: t.nombre })),
@@ -1145,9 +1145,9 @@ async function pintarMemoria() {
       await intentar(() => api('DELETE', `/platica/resumenes/${r.platica}`), 'No se pudo borrar.');
       pintarMemoria();
     })), 'Todavía no hay resúmenes. Duran 30 días.'),
-    ...lista('Personalidad', yo.perillas.map(p => fila(`${p.nombre[0].toUpperCase()}${p.nombre.slice(1)}: ${p.valor} de 100`, p.significa))),
+    ...lista('Personalidad', yo.perillas.map(p => fila(`${p.id[0].toUpperCase()}${p.id.slice(1)}: ${p.valor} de 100`, p.significa))),
     h('h2', {}, 'Perfil'),
-    h('p', { class: 'vacio' }, 'Lo escribe usted en data/perfil.md; JARVIS solo lo lee.'),
+    h('p', { class: 'vacio' }, 'Lo escribe usted en data/profile.md; JARVIS solo lo lee.'),
     h('details', {}, h('summary', {}, 'Ver perfil'), h('div', { class: 'pl-jarvis' }, yo.perfil ? markdown(yo.perfil) : 'Está vacío.')));
 }
 
@@ -1320,7 +1320,7 @@ const inicial = vistaDelHash();
 if (inicial) abrir(inicial, { animar: false }); else revelarZonas();
 
 // ?medir → herramienta para sacar los límites de una zona nueva
-if (new URLSearchParams(location.search).has('medir')) { formPlatica.hidden = true; import('./medir.js'); }
+if (new URLSearchParams(location.search).has('medir')) { formPlatica.hidden = true; import('./measure.js'); }
 
 api('GET', '/luz').then(r => pintarLuz(r.encendida)).catch(() => {});
 estadoServidor();

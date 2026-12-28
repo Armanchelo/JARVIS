@@ -2,7 +2,7 @@
 
 JARVIS es esta laptop convertida en servidor personal. Aloja herramientas web hechas en HTML/JS y un backend en Python para las herramientas que necesitan hacer peticiones a servicios externos. Solo se accede a ella desde los dispositivos del dueño, a través de Tailscale. Nada se expone a internet.
 
-> **¿Estás en otra computadora y no en la laptop `jarvis`?** Sigue `DESARROLLO.md`: ahí se explica cómo correr JARVIS para desarrollo sin tocar la configuración del servidor. Incluye Windows nativo, sin WSL y sin `sudo`. En una computadora de desarrollo no cambies la energía ni otras configuraciones del sistema operativo.
+> **¿Estás en otra computadora y no en la laptop `jarvis`?** Sigue `DEVELOPMENT.md`: ahí se explica cómo correr JARVIS para desarrollo sin tocar la configuración del servidor. Incluye Windows nativo, sin WSL y sin `sudo`. En una computadora de desarrollo no cambies la energía ni otras configuraciones del sistema operativo.
 
 El dueño habla español: responde en español. No tiene contraseña de sudo disponible para Claude: los comandos que requieran `sudo` se le entregan listos para copiar y él los corre.
 
@@ -34,7 +34,7 @@ Los proyectos **no se copian dentro de JARVIS**: se quedan en su carpeta (cada u
 |---|---|---|
 | `/shparro/` | `~/Projects/SHParro` | Se ocultan `.git`, `docs/`, `development.txt`, `README.md` y `CLAUDE.md`. SHParro detecta la API (`/api/salud`) y la usa para lo que INEGI bloquea por CORS (`/api/inegi/...`) y para guardar sus Notas de campo (`/api/campo/...`). Abierto por separado, funciona sin la API. |
 
-Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `systemctl --user reload jarvis-web`, y añadirlo a `public/herramientas.json`. SHParro no va en ese archivo: el monitor izquierdo lo lee de `/shparro/tools.json`.
+Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `systemctl --user reload jarvis-web`, y añadirlo a `public/projects.json`. SHParro no va en ese archivo: el monitor izquierdo lo lee de `/shparro/tools.json`.
 
 ## La landing: el cuarto
 
@@ -44,18 +44,18 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 |---|---|---|
 | Pizarrón | `#/pizarron` | Pendientes, recordatorios con fecha, notas (papelitos con imán) e "Hoy": clima, dólar y sismos. En la foto se ven los pendientes escritos con plumón. |
 | Laptop | `#/servidor` | Estado del equipo (RAM, swap/zram, CPU y temperatura, disco, batería, Wi-Fi, servicios). Se actualiza cada 5 s. En la foto, la pantalla muestra barras en vivo. |
-| Los dos monitores | abre `/shparro/` | Un solo objeto. Al tocarlos, zoom y luego abren SHParro directamente (su `destino` en `zonas.js` es `/shparro/`, no una vista). En la foto, el monitor izquierdo muestra un widget con hora, fecha y clima, y el derecho los iconos de las herramientas (lee `/shparro/tools.json`; `icon` es un nombre del sprite `/shparro/assets/icons.svg`). La vista `#/herramientas` (con los dos monitores y la lista de páginas, incluido `public/herramientas.json`) sigue en el código pero ya no se abre desde el cuarto. |
+| Los dos monitores | abre `/shparro/` | Un solo objeto. Al tocarlos, zoom y luego abren SHParro directamente (su `destino` en `zones.js` es `/shparro/`, no una vista). En la foto, el monitor izquierdo muestra un widget con hora, fecha y clima, y el derecho los iconos de las herramientas (lee `/shparro/tools.json`; `icon` es un nombre del sprite `/shparro/assets/icons.svg`). La vista `#/herramientas` (con los dos monitores y la lista de páginas, incluido `public/projects.json`) sigue en el código pero ya no se abre desde el cuarto. |
 | Libros (repisa) | `#/libros` | Librero por estado: leyendo, por leer, leídos, abandonados. |
 | Barra «Platicar con JARVIS» (abajo al centro, no es un objeto de la foto) | `#/platica` | Plática con JARVIS. Al tocarla o escribir se despliega el panel sobre ella. Las respuestas llevan formato (`assets/markdown.js`). |
 | Apagador | — | Prende/apaga la luz LED del escritorio en la foto (efecto visual) y guarda el estado en `/api/luz`. |
 
 **Detalles de implementación:**
-- Hay **dos fotos**, una por orientación: `assets/cuarto-h-4k.webp` (horizontal, original 5504×3072) y `assets/cuarto-v-4k.webp` (vertical, original 3600×6400), más una versión diminuta desenfocada de cada una para el fondo. La página elige la foto según `innerWidth / innerHeight`.
-- **Las zonas interactivas se definen en `public/zonas.js`** (lo edita el dueño): `id`, `nombre`, `destino` (`#/vista`, `'luz'` o cualquier URL; con URL hace zoom y navega, `nuevaPestana` opcional) y límites `horizontal`/`vertical` en píxeles de la foto original. Una zona sin límites para una foto no aparece en ella. `jarvis.js` genera los `<a class="zona">` dentro de `svg#zonas`. Abrir la portada con **`?medir`** carga `assets/medir.js`, un editor de límites: se elige una zona existente (o "Nueva"), se arrastran/agregan/borran puntos con zoom (rueda o pellizco) y "Copiar" da la línea `horizontal: '...'` / `vertical: '...'` para pegar en `zonas.js`. Las instrucciones para el dueño están en el encabezado de `zonas.js`; si cambias el editor, actualízalas.
+- Hay **dos fotos**, una por orientación: `assets/room-h-4k.webp` (horizontal, original 5504×3072) y `assets/room-v-4k.webp` (vertical, original 3600×6400), más una versión diminuta desenfocada de cada una para el fondo. La página elige la foto según `innerWidth / innerHeight`.
+- **Las zonas interactivas se definen en `public/zones.js`** (lo edita el dueño): `id`, `nombre`, `destino` (`#/vista`, `'luz'` o cualquier URL; con URL hace zoom y navega, `nuevaPestana` opcional) y límites `horizontal`/`vertical` en píxeles de la foto original. Una zona sin límites para una foto no aparece en ella. `jarvis.js` genera los `<a class="zona">` dentro de `svg#zonas`. Abrir la portada con **`?medir`** carga `assets/measure.js`, un editor de límites: se elige una zona existente (o "Nueva"), se arrastran/agregan/borran puntos con zoom (rueda o pellizco) y "Copiar" da la línea `horizontal: '...'` / `vertical: '...'` para pegar en `zones.js`. Las instrucciones para el dueño están en el encabezado de `zones.js`; si cambias el editor, actualízalas.
 - El resto de la geometría vive en `ESCENAS` (en `jarvis.js`), **en píxeles de la foto original**: `superficies` (las 4 esquinas, en orden sup-izq, sup-der, inf-der, inf-izq, del pizarrón, la pantalla de la laptop y el monitor derecho) y `luz` (tira LED, área iluminada y `pantallas` que la sombra no debe oscurecer). Si se cambia una foto, hay que volver a medir todo eso y las zonas; se midió con recortes de la foto con cuadrícula de coordenadas.
 - La escena tiene tres capas con el mismo encuadre: `svg#foto` (foto y luz), `.capas` (vistas previas en HTML) y `svg#zonas` (polígonos con brillo). `maquetar()` calcula un `viewBox` que llena la pantalla (cover) sin recortar ninguna zona.
 - **Vistas previas en perspectiva:** cada `.capa` tiene un tamaño de diseño fijo (pizarrón 600×900, pantallas 1600×900) y `matrizPerspectiva()` le aplica una homografía (`matrix3d`) para que sus esquinas caigan exactamente sobre la superficie de la foto. El pizarrón usa `mix-blend-mode: multiply` para parecer tinta; el monitor derecho continúa el wallpaper del izquierdo con los iconos de las herramientas.
-- **Ambiente y paralaje:** un velo de color (`#ambiente`) ajusta la foto a la hora real (día, hora dorada, noche) con el amanecer y atardecer de `/api/info`; `?ambiente=dia|dorada|noche` fuerza una fase. Todas las capas van dentro de `#plano`, que se inclina con el mouse o el giroscopio (en iOS tras tocar "Mover con el teléfono"); el paralaje se pausa antes de cada zoom. Detalles en `PERSONALIZAR.md`.
+- **Ambiente y paralaje:** un velo de color (`#ambiente`) ajusta la foto a la hora real (día, hora dorada, noche) con el amanecer y atardecer de `/api/info`; `?ambiente=dia|dorada|noche` fuerza una fase. Todas las capas van dentro de `#plano`, que se inclina con el mouse o el giroscopio (en iOS tras tocar "Mover con el teléfono"); el paralaje se pausa antes de cada zoom. Detalles en `CUSTOMIZING.md`.
 - Las zonas brillan con la luz cálida del LED (`--led`) en hover/foco; en pantallas táctiles tienen un contorno tenue permanente. Al cargar, cada objeto se ilumina una vez.
 - La "luz apagada" es una sombra radial en el SVG con una máscara que deja fuera las pantallas (emiten su propia luz). No hay foto con la luz apagada.
 - Diseño: cada vista imita su objeto (pizarra blanca con marco, pantalla de laptop, monitores con el wallpaper morado/rosa del dueño, librero con lomos). Fuentes locales en `public/assets/fonts/`: Atkinson Hyperlegible Next (todo) y Kalam (letra de plumón).
@@ -71,7 +71,7 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | Ruta | Uso |
 |---|---|
 | `/api/pendientes`, `/api/notas`, `/api/recordatorios`, `/api/libros` | CRUD (GET, POST y PATCH/PUT/DELETE por id). |
-| `/api/sistema` | Estado del equipo donde corre la API (`equipo` es su nombre), leído de `/proc` y `/sys` (hwmon `k10temp`/`nvme`, `BAT0`, `ideapad_acpi`, `iw`). En Windows lo lee `api/equipo_windows.py`, sin temperaturas ni salud de la batería (`null`), y `cpu.uso` en vez de la carga. |
+| `/api/sistema` | Estado del equipo donde corre la API (`equipo` es su nombre), leído de `/proc` y `/sys` (hwmon `k10temp`/`nvme`, `BAT0`, `ideapad_acpi`, `iw`). En Windows lo lee `api/windows_status.py`, sin temperaturas ni salud de la batería (`null`), y `cpu.uso` en vez de la carga. |
 | `/api/info` | Clima (Open-Meteo, con amanecer y atardecer), dólar (Frankfurter) y sismos de México (USGS), con caché de 10–60 min. Ninguno necesita clave. |
 | `/api/campo/proyectos`, `/api/campo/proyectos/{id}/notas`, `/api/campo/notas/{id}` | Notas de campo de SHParro. Los ids los genera el navegador, así una nota hecha sin señal conserva su id al subirse. PUT crea o actualiza. Una nota solo se guarda si sus fotos ya se subieron (si no, 409). |
 | `/api/campo/imagenes/{id}` | PUT con la foto como cuerpo crudo (`Content-Type: image/...`, máx. 25 MB); GET la devuelve. Borrar una nota o proyecto borra sus fotos. |
@@ -80,12 +80,12 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | `/api/inegi/lugar?lat=&lon=` | Municipio, localidad, uso de suelo (serie VII) y los 5 bancos de nivel útiles más cercanos, para Mary. Cada parte falla por separado: `null` es que la fuente no respondió; vacío, que no hay. Sin caché. |
 | `/api/inegi/cem/relieve` | GeoTIFF del relieve nacional (WCS del CEM). INEGI sí permite CORS, pero lo manda sin comprimir: aquí se comprime con gzip (unas 10 veces menos) y el navegador lo guarda 7 días. Caddy no comprime `image/tiff`, por eso lo hace la API. |
 | `/api/ajustes/ubicacion` | GET: ubicación del servidor (nombre, lat, lon). PUT `{ciudad}`: cambia la ciudad del clima (geocodificación de Open-Meteo). Por defecto Ciudad de México. |
-| `/api/espacio/elementos`, `/api/espacio/avisos`, `/api/espacio/clima` | Para "Cielo GNSS" de SHParro: elementos GP de GPS, GLONASS, Galileo y BeiDou (CelesTrak, copia de 6 h en `data/gnss_elementos.json`, que sobrevive a los reinicios; tras un rechazo espera 2 h y tras una falla de red 5 min, porque CelesTrak bloquea la IP si se insiste); estado de GPS y NANU leídos del Operational Advisory de NAVCEN (caché 1 h); clima espacial de NOAA SWPC con un indicador de riesgo para RTK (caché 10 min). Sin red se sirve la última copia. |
+| `/api/espacio/elementos`, `/api/espacio/avisos`, `/api/espacio/clima` | Para "Cielo GNSS" de SHParro: elementos GP de GPS, GLONASS, Galileo y BeiDou (CelesTrak, copia de 6 h en `data/gnss_elements.json`, que sobrevive a los reinicios; tras un rechazo espera 2 h y tras una falla de red 5 min, porque CelesTrak bloquea la IP si se insiste); estado de GPS y NANU leídos del Operational Advisory de NAVCEN (caché 1 h); clima espacial de NOAA SWPC con un indicador de riesgo para RTK (caché 10 min). Sin red se sirve la última copia. |
 | `/api/espacio/tierra/base`, `/api/espacio/tierra/diaria?fecha=AAAA-MM-DD` | Imágenes de la Tierra de NASA GIBS para el globo de "Cielo GNSS". GIBS prohíbe guardarlas; aquí se guardan en memoria (solo la última diaria) y en el navegador (la base 1 año, la diaria 2 días). |
 | `/api/rpp/login`, `/api/rpp/inmueble`, `/api/rpp/agregado`, `/api/rpp/inscripcion`, `/api/rpp/logout` | Visor de escrituras del RPP de Chihuahua de SHParro. Un predio a la vez: login (el usuario escribe sus credenciales; no se guardan), inmueble por folio real, y PDF del agregado y de la inscripción. La sesión del RPP vive en memoria. Base configurable con `RPP_BASE` (el RPP migró a `/pruebas/`). Imita `RPP Downloader.py`; no replica el barrido de `main.py`. |
 | `/api/platica`, `/api/platica/uso` | POST `{mensajes, buscar}`: contesta con el modelo de lenguaje (Muse Spark, API de Meta). El navegador guarda la plática; el servidor arma el prompt y solo anota tokens, peticiones, herramientas y búsquedas (`platica_uso`). Solo con `buscar: true` el modelo recibe la búsqueda web de Meta (y entonces ninguna herramienta de JARVIS). `posicion` es la ubicación del navegador: el modelo solo la recibe si usa `mi_ubicacion`; la respuesta trae `fuentes`. `acciones` trae lo que hizo o propone, con la petición que ejecuta su botón. GET `uso`: del mes, gasto calculado (dólares y pesos), tokens, peticiones y usos de herramientas (incluye búsquedas). Es lo que gastó esta instalación, no la cuenta: Meta no da su página de uso por API. |
 | `/api/recuerdos`, `/api/platica/resumenes`, `/api/platica/resumen` | Memoria de la plática. Recuerdos: CRUD (PUT); los caducados se conservan pero no llegan al modelo. Borrar uno borra también los resúmenes desde que se guardó. POST `resumen` `{platica, mensajes}` resume en segundo plano; GET `resumenes` da los últimos 5 de 30 días y DELETE por id. |
-| `/api/platica/personalidad` | GET: el perfil como lo recibe el modelo y las perillas con su significado. Solo lectura. |
+| `/api/platica/personalidad`, `/api/platica/perillas/{id}` | GET: el perfil como lo recibe el modelo y las perillas con su significado. PUT `{valor}` cambia una perilla (0 a 100; la iniciativa es fija). |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 
 Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale.
@@ -100,34 +100,34 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 
 | Ruta | Qué es |
 |---|---|
-| `PERSONALIZAR.md` | Guía para el dueño: dónde editar zonas y overlays (esquinas, contenido y estilos de cada uno). Actualízala si cambian esos nombres. |
-| `DESARROLLO.md` | Cómo preparar otra computadora para programar y cómo actualizar el servidor con `git pull`. |
+| `CUSTOMIZING.md` | Guía para el dueño: dónde editar zonas y overlays (esquinas, contenido y estilos de cada uno). Actualízala si cambian esos nombres. |
+| `DEVELOPMENT.md` | Cómo preparar otra computadora para programar y cómo actualizar el servidor con `git pull`. |
 | `public/` | Raíz web. Lo que se pone aquí se sirve tal cual. |
 | `public/index.html` | La landing del cuarto (foto, capas en perspectiva y zonas) y las cuatro vistas. |
-| `public/zonas.js` | Zonas clicables del cuarto y a dónde llevan. |
-| `public/assets/jarvis.css`, `jarvis.js`, `medir.js` | Estilos y lógica de la landing; herramienta `?medir`. |
+| `public/zones.js` | Zonas clicables del cuarto y a dónde llevan. |
+| `public/assets/jarvis.css`, `jarvis.js`, `measure.js` | Estilos y lógica de la landing; herramienta `?medir`. |
 | `public/assets/markdown.js` | Markdown mínimo y seguro (sin `innerHTML`) para la plática. Prueba: `node tests/markdown.mjs`. |
-| `public/assets/pide-busqueda.js` | Detecta «busca en internet…» en el mensaje; equivale a tocar el globo. Prueba: `node tests/pide-busqueda.mjs`. |
-| `public/assets/cuarto-{h,v}-4k.webp`, `cuarto-{h,v}-fondo.webp` | Las fotos horizontal y vertical en 4K, y sus fondos desenfocados. |
+| `public/assets/search-request.js` | Detecta «busca en internet…» en el mensaje; equivale a tocar el globo. Prueba: `node tests/search-request.mjs`. |
+| `public/assets/room-{h,v}-4k.webp`, `room-{h,v}-background.webp` | Las fotos horizontal y vertical en 4K, y sus fondos desenfocados. |
 | `public/assets/fonts/` | Fuentes locales (`fonts.css`). |
-| `public/herramientas.json` | Proyectos propios que aparecen en el monitor derecho (`nombre`, `descripcion`, `ruta`, `icono` opcional). |
+| `public/projects.json` | Proyectos propios que aparecen en el monitor derecho (`nombre`, `descripcion`, `ruta`, `icono` opcional). |
 | `api/app.py` | Backend FastAPI. Todas las rutas empiezan con `/api/`. |
-| `api/platica.py` | Personalidad (reglas y perillas), perfil, precios y llamada al modelo. Autoprueba: `python platica.py`. |
-| `api/herramientas.py` | Herramientas de la plática: cada una llama a una ruta de la API. Para agregar una, escribir la función y su entrada en `DEFINICIONES`; lo que cambie datos debe poder deshacerse, y borrar solo se propone. Prueba: `python tests/herramientas.py`. |
-| `api/equipo_windows.py` | Lecturas de `/api/sistema` en Windows. Autoprueba: `python equipo_windows.py`. |
+| `api/chat.py` | Personalidad (reglas y perillas), perfil, precios y llamada al modelo. Autoprueba: `python chat.py`. |
+| `api/tools.py` | Herramientas de la plática: cada una llama a una ruta de la API. Para agregar una, escribir la función y su entrada en `DEFINICIONES`; lo que cambie datos debe poder deshacerse, y borrar solo se propone. Prueba: `python tests/test_tools.py`. |
+| `api/windows_status.py` | Lecturas de `/api/sistema` en Windows. Autoprueba: `python windows_status.py`. |
 | `api/requirements.txt` | Dependencias de Python (se instalan en `.venv/`). |
 | `api/.env` | Claves y secretos, p. ej. `MODEL_API_KEY` (no existe hasta que se cree; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
 | `data/jarvis.db` | Datos personales (SQLite). En `.gitignore`. |
-| `data/perfil.md` | Perfil que escribe el dueño; JARVIS solo lo lee. La API crea la plantilla si falta y nunca lo sobrescribe. |
-| `docs/plan-platica.md` | Plan por fases de la capa conversacional y decisiones acordadas. |
-| `data/gnss_elementos.json` | Última copia de las órbitas GNSS. Se puede borrar: se vuelve a descargar. |
+| `data/profile.md` | Perfil que escribe el dueño; JARVIS solo lo lee. La API crea la plantilla si falta y nunca lo sobrescribe. |
+| `docs/plan-chat.md` | Plan por fases de la capa conversacional y decisiones acordadas. |
+| `data/gnss_elements.json` | Última copia de las órbitas GNSS. Se puede borrar: se vuelve a descargar. |
 | `Caddyfile` | Configuración de Caddy. |
 | `systemd/*.service` | Unidades de usuario. Están enlazadas desde `~/.config/systemd/user/`. |
 | `.venv/` | Entorno virtual de Python (Python 3.15 de Fedora). |
 
 ## Tareas comunes
 
-**Agregar una herramienta estática:** crear `public/herramientas/<nombre>/index.html` y añadir su entrada a `public/herramientas.json` (aparece en el monitor derecho). No hace falta reiniciar nada.
+**Agregar una herramienta estática:** crear `public/tools/<nombre>/index.html` y añadir su entrada a `public/projects.json` (aparece en el monitor derecho). No hace falta reiniciar nada.
 
 **Agregar un endpoint:** editar `api/app.py` (ruta bajo `/api/...`, reutilizar el `client` de httpx compartido), y luego `systemctl --user restart jarvis-api`. Si hace falta una librería nueva: añadirla a `api/requirements.txt` y `.venv/bin/pip install -r api/requirements.txt`.
 

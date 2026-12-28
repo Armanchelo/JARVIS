@@ -1,6 +1,6 @@
-// node tests/pide-busqueda.mjs
+// node tests/search-request.mjs
 import assert from 'node:assert/strict';
-import { pideBusqueda } from '../public/assets/pide-busqueda.js';
+import { pideBusqueda } from '../public/assets/search-request.js';
 
 for (const t of ['Busca en internet el precio del F9P', 'búscalo en internet', 'Oye, búscame en la web la norma', '¿Puedes buscar en internet la versión de RTKLIB?',
   'busca el precio del ZED-F9P en internet', 'quiero que busques en internet', 'investígalo en línea', 'googlea RTKLIB', 'Revisa en google cuánto cuesta', 'búscalo', 'Sí, búscalo por favor', 'si buscalo'])

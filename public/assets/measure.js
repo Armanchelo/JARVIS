@@ -1,7 +1,7 @@
 // Modo medir (se activa con ?medir en la URL).
 // Sirve para trazar una zona nueva o corregir los límites de una existente,
-// y copiar el resultado a zonas.js. Las coordenadas salen en píxeles de la
-// foto original, igual que en zonas.js.
+// y copiar el resultado a zones.js. Las coordenadas salen en píxeles de la
+// foto original, igual que en zones.js.
 //
 //   Clic en la foto ............ agrega un punto (en el borde más cercano)
 //   Arrastrar un punto ......... lo mueve
@@ -9,7 +9,7 @@
 //   Rueda del mouse ............ zoom;  arrastrar la foto: mover el encuadre
 //   En el celular: pellizca para hacer zoom.
 
-import { ZONAS } from '../zonas.js';
+import { ZONAS } from '../zones.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const svg = document.getElementById('zonas');
@@ -90,8 +90,8 @@ function pintar() {
   $p('[data-ayuda]').textContent = !texto
     ? `Foto ${foto}. Haz clic siguiendo el borde del objeto.`
     : zonaId
-      ? `Foto ${foto}, ${pts.length} puntos. Copia y reemplaza la línea "${foto}:" de la zona "${zonaId}" en zonas.js.`
-      : `Foto ${foto}, ${pts.length} puntos. Copia y pégalo en la zona nueva de zonas.js.`;
+      ? `Foto ${foto}, ${pts.length} puntos. Copia y reemplaza la línea "${foto}:" de la zona "${zonaId}" en zones.js.`
+      : `Foto ${foto}, ${pts.length} puntos. Copia y pégalo en la zona nueva de zones.js.`;
   const escala = svg.getScreenCTM()?.a || 1;   // para que los puntos midan lo mismo en pantalla
   capa.replaceChildren();
   if (pts.length > 1) {

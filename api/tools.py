@@ -4,7 +4,7 @@ Cada una llama a una ruta fija de esta misma API, así hereda su validación. Lo
 crea o edita devuelve además una acción con lo necesario para deshacerlo desde la
 página. Borrar nunca se ejecuta aquí: solo se propone y el usuario lo confirma.
 
-Prueba, sin red ni datos reales: python tests/herramientas.py
+Prueba, sin red ni datos reales: python tests/test_tools.py
 """
 
 import json
@@ -15,7 +15,7 @@ from urllib.parse import quote
 import httpx
 
 import app
-from platica import DIAS, hora_12
+from chat import DIAS, hora_12
 
 SHPARRO = app.RAIZ.parent / "SHParro" / "tools.json"
 MAX_SALIDA = 12000  # caracteres que se le mandan al modelo por consulta
@@ -229,6 +229,25 @@ async def cambiar_luz(encendida: bool) -> tuple:
             _accion(texto, "Deshacer", "Deshecho", "PUT", "/luz", {"encendida": not encendida}))
 
 
+async def cambiar_perilla(perilla: str, valor: int | None = None, direccion: str | None = None) -> tuple:
+    if perilla == "iniciativa":
+        raise ErrorHerramienta("La iniciativa es fija en 0.")
+    antes = next((x for x in await _api("GET", "/platica/perillas") if x["id"] == perilla), None)
+    if not antes:
+        raise ErrorHerramienta(f"No existe la perilla «{perilla}».")
+    if valor is None:
+        valor = app.chat.mover(perilla, antes["valor"], {"subir": 1, "bajar": -1}[direccion])
+    if valor == antes["valor"]:
+        raise ErrorHerramienta(f"No cambió: {perilla} ya está en {valor}, y si pidió moverla, ya está en el extremo.")
+    ruta = f"/platica/perillas/{perilla}"
+    despues = await _api("PUT", ruta, {"valor": valor})
+    igual = despues["significa"] == antes["significa"]
+    texto = f"Cambié {perilla}: {antes['valor']} → {valor}" + (" (mismo nivel: no se notará)" if igual else "")
+    return ({"ok": True, "resultado": texto, "aplique_desde_ya": despues["significa"]},
+            _accion(texto, "Deshacer", "Deshecho", "PUT", ruta, {"valor": antes["valor"]},
+                    {"ruta": "/platica/perillas", "id": perilla, "valor": {"valor": valor}}))
+
+
 # ----------------------------------------------- Lo que espera al usuario
 
 SIN_HACER = "TODAVÍA NO SE HA HECHO. El usuario ve un botón para confirmarlo; dígale que lo confirme ahí."
@@ -322,13 +341,18 @@ DEFINICIONES = [
          "`reemplaza`, sustituye ese recuerdo.", _RECUERDO, _RECUERDO_EXTRA | {"reemplaza": _ID}),
     _def("cambiar_luz", "Prende o apaga la luz del escritorio en la foto del cuarto (todavía no controla la luz real).",
          {"encendida": _HECHO}),
+    _def("cambiar_perilla", "Ajusta la personalidad de JARVIS. Con número, use `valor`; si solo pide más o menos, use "
+         "`direccion`. Más corto es subir brevedad; menos formal es bajar formalidad.",
+         {"perilla": {"type": "string", "enum": ["sarcasmo", "franqueza", "formalidad", "brevedad", "cuestionamiento"]}},
+         {"valor": {"type": "integer", "minimum": 0, "maximum": 100},
+          "direccion": {"type": "string", "enum": ["subir", "bajar"]}}),
     _def("proponer_borrar", "Muestra al usuario un botón para borrar un elemento. No borra nada por sí misma. Para "
          "varios, úsela una vez por cada uno.", {"tipo": {"type": "string", "enum": list(TIPOS)}, "id": _ID}),
     _def("proponer_ubicacion", "Muestra un botón para cambiar la ciudad del clima.", {"ciudad": _TEXTO}),
 ]
 
 FUNCIONES = {f.__name__: f for f in (consultar, consultar_notas_campo, consultar_lugar, consultar_rgna,
-                                     consultar_predio, cambiar_luz, proponer_borrar, proponer_recuerdo,
+                                     consultar_predio, cambiar_luz, cambiar_perilla, proponer_borrar, proponer_recuerdo,
                                      proponer_ubicacion)}
 
 

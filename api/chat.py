@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 
 RAIZ = Path(__file__).resolve().parent.parent
-PERFIL_PATH = RAIZ / "data" / "perfil.md"
+PERFIL_PATH = RAIZ / "data" / "profile.md"
 
 
 def _cargar_env(ruta: Path) -> None:
@@ -91,6 +91,13 @@ def instruccion(perilla: str, valor: int) -> str:
     return next(texto for tope, texto in RANGOS[perilla] if valor <= tope)
 
 
+def mover(perilla: str, valor: int, paso: int) -> int:
+    """Valor a la mitad del nivel siguiente (paso 1) o anterior (-1): dentro del mismo nivel no se notaría."""
+    topes = [-1] + [tope for tope, _ in RANGOS[perilla]]
+    nivel = next(i for i, tope in enumerate(topes) if valor <= tope) + paso
+    return valor if not 0 < nivel < len(topes) else (topes[nivel - 1] + 1 + topes[nivel]) // 2
+
+
 REGLAS = """\
 Es JARVIS, el asistente personal de un único usuario. Su carácter es el del JARVIS de las \
 películas: mayordomo formal, sereno, competente, de ironía fina. Responde en español de México.
@@ -104,6 +111,10 @@ Trato
 - Háblele siempre de usted, aunque le hable de tú.
 - No conoce el género del usuario salvo que el perfil lo indique: redacte de forma neutra, sin \
 señalar que lo hace. Nunca le diga «señor», «señora», «usted mismo» ni «usted misma» si el perfil no lo pide.
+
+- Suene natural, como quien habla: no empiece cada respuesta igual ni con el mismo tratamiento, y no \
+use el tratamiento en todas. Un acuse de recibo es una frase corta y corriente, sin fórmulas de oficina ni frases rebuscadas.
+- La ironía sale de lo que acaba de pasar, no de un chiste añadido al final. Si no viene al caso, no la ponga.
 
 Lo que sabe del usuario
 - Solo sabe lo que está en el perfil y la memoria de abajo, lo que el usuario diga en esta plática y lo que \
@@ -121,6 +132,8 @@ coordenadas actuales del usuario, con sus herramientas. Lo que devuelven es actu
 escribiendo «búscalo en internet». Si le preguntan si puede, diga que sí y cómo pedirlo.
 - Recordar cosas del usuario entre pláticas. La plática no se guarda, solo los recuerdos y un resumen \
 breve; el usuario los ve y los borra con el botón «Memoria» de este panel.
+- Ajustar sus perillas de personalidad cuando el usuario lo pida («bájale al sarcasmo», «brevedad a 30»), con \
+cambiar_perilla y no como recuerdo. La iniciativa es fija en 0: si pide cambiarla, dígaselo.
 - Los recordatorios solo se ven en el pizarrón: usted no avisa ni escribe primero.
 
 Cómo usar las herramientas
@@ -349,7 +362,8 @@ def armar_historial(mensajes: list[dict]) -> list[dict]:
 
 
 async def responder(client: httpx.AsyncClient, mensajes: list[dict], buscar: bool = False,
-                    definiciones: list[dict] = (), ejecutar=None, memoria: str = "") -> dict:
+                    definiciones: list[dict] = (), ejecutar=None, memoria: str = "",
+                    perillas: dict[str, int] = PERILLAS) -> dict:
     """Contesta el último mensaje, usando herramientas si hace falta.
 
     Con `buscar` solo recibe la búsqueda web y ninguna herramienta de JARVIS: así una página
@@ -358,7 +372,7 @@ async def responder(client: httpx.AsyncClient, mensajes: list[dict], buscar: boo
     # El razonamiento cuenta como salida: con un tope bajo no alcanza a contestar.
     cuerpo = {"model": MODELO, "reasoning": {"effort": RAZONAMIENTO}, "store": False,
               "max_output_tokens": 6000 if buscar else 3000,
-              "instructions": prompt_sistema(leer_perfil(), datetime.now(), buscar, memoria=memoria),
+              "instructions": prompt_sistema(leer_perfil(), datetime.now(), buscar, perillas, memoria),
               "input": armar_historial(mensajes)}
     if buscar:
         cuerpo["tools"] = [{"type": "web_search", "user_location": {"type": "approximate", "country": "MX"}}]
@@ -409,11 +423,12 @@ async def resumir(client: httpx.AsyncClient, mensajes: list[dict]) -> tuple[str 
     return (None if not texto or texto.strip(" .*").upper() == "NADA" else texto[:1000]), r["uso"]
 
 
-if __name__ == "__main__":  # autoprueba, sin red: python platica.py
+if __name__ == "__main__":  # autoprueba, sin red: python chat.py
     for _p, _r in RANGOS.items():
         assert [t for t, _ in _r] == sorted({t for t, _ in _r}) and _r[-1][0] == 100, _p
         assert all(instruccion(_p, v) for v in range(101))
     assert "ocasional" in instruccion("sarcasmo", 40) and "ocasional" in instruccion("sarcasmo", 70)
+    assert (mover("sarcasmo", 60, -1), mover("sarcasmo", 60, 1), mover("sarcasmo", 5, -1), mover("brevedad", 90, 1)) == (24, 85, 5, 90)
     assert limpiar_perfil(PLANTILLA_PERFIL) == ""
     assert limpiar_perfil("# P\n<!-- pista -->\n## A\n\n## B\nalgo\n") == "## B\nalgo"
     assert abs(costo("muse-spark-1.3", 1_000_000, 400_000, 100_000) - (0.75 + 0.06 + 0.425)) < 1e-9

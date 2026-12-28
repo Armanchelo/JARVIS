@@ -4,7 +4,7 @@ Dónde se edita cada parte de la portada. Después de guardar cualquier archivo 
 
 ## Zonas (qué se puede tocar y a dónde lleva)
 
-Todo está en **`public/zonas.js`**. El encabezado de ese archivo explica cómo agregar zonas y cómo corregir sus límites con el editor `?medir`.
+Todo está en **`public/zones.js`**. El encabezado de ese archivo explica cómo agregar zonas y cómo corregir sus límites con el editor `?medir`.
 
 ## Overlays (lo que se dibuja sobre los objetos)
 
@@ -42,7 +42,7 @@ monitor: [[3153, 1379], [3692, 1479], [3675, 1938], [3146, 1738]],
 Son píxeles de la foto original. Para sacar coordenadas exactas, abre `?medir`, deja la zona en "Nueva" y haz clic en las 4 esquinas de la pantalla **en ese orden**: superior izquierda, superior derecha, inferior derecha, inferior izquierda. Copia los números y escríbelos con el formato de arriba, como pares entre corchetes.
 
 **Qué iconos aparecen.**
-- `previaHerramientas()` junta las herramientas de `/shparro/tools.json` (usa `icon` y `shortName`) y de `public/herramientas.json` (usa `icono` y `nombre`).
+- `previaHerramientas()` junta las herramientas de `/shparro/tools.json` (usa `icon` y `shortName`) y de `public/projects.json` (usa `icono` y `nombre`).
 - `previaMonitor()` dibuja como máximo 8. Para cambiar ese límite, edita el `slice(0, 8)`.
 - Cada icono es `<div class="pv-app"><span>icono</span><b>nombre</b></div>`.
 

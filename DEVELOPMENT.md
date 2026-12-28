@@ -57,10 +57,10 @@ winget install --id Python.Python.3.14 -e   # solo si no hay Python 3.11+ (revis
 Ambos repos deben quedar en `~/Projects/`, porque el `Caddyfile` los busca ahí:
 
 ```bash
-gh auth login                      # una sola vez, como el usuario TheCodingStudent
+gh auth login                      # una sola vez, como el usuario Armanchelo
 mkdir -p ~/Projects && cd ~/Projects
-gh repo clone TheCodingStudent/JARVIS
-gh repo clone TheCodingStudent/SHParro
+gh repo clone Armanchelo/JARVIS
+gh repo clone Armanchelo/SHParro
 ```
 
 Sin SHParro, todo funciona excepto `/shparro/` y el monitor izquierdo de la vista de herramientas.

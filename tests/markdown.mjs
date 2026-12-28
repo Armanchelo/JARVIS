@@ -18,7 +18,7 @@ es('```py\n- x = 1\n\ny\n```\nz', [['pre', { tabIndex: 0 }, ['code', '- x = 1\n\
 es('```\nsin cerrar', [['pre', { tabIndex: 0 }, ['code', 'sin cerrar']]]);
 es('> cita\n> - a', [['blockquote', ['p', 'cita'], ['ul', {}, ['li', 'a']]]]);
 es('[x](https://a.mx) y https://b.mx.', [['p', ['a', A('https://a.mx'), 'x'], ' y ', ['a', A('https://b.mx'), 'https://b.mx'], '.']]);
-es('[R](/shparro/#tool=replanteo) [m](//malo.mx)', [['p', ['a', A('/shparro/#tool=replanteo'), 'R'], ' [m](//malo.mx)']]);
+es('[R](/shparro/#tool=stakeout) [m](//malo.mx)', [['p', ['a', A('/shparro/#tool=stakeout'), 'R'], ' [m](//malo.mx)']]);
 // Nada peligroso se convierte en enlace ni en HTML.
 es('[x](javascript:alert(1)) <img src=x onerror=1>', [['p', '[x](javascript:alert(1)) <img src=x onerror=1>']]);
 // Entradas raras: siempre termina.

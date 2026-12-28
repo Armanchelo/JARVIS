@@ -1,6 +1,6 @@
 """Autoprueba de las herramientas de la plática: modelo simulado y base temporal, sin red.
 
-    python tests/herramientas.py
+    python tests/test_tools.py
 """
 
 import asyncio
@@ -15,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 import httpx
 
 import app
-import platica
-from herramientas import DEFINICIONES, ejecutar, utm
+import chat
+from tools import DEFINICIONES, ejecutar, utm
 
 os.environ["MODEL_API_KEY"] = "prueba"
 app.DB_PATH = Path(tempfile.mkdtemp()) / "prueba.db"
@@ -43,7 +43,7 @@ async def platicar(*rondas, **extra):
             200, json={"output": r, "usage": {"input_tokens": 10, "output_tokens": 1}})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(modelo)) as c:
-        r = await platica.responder(c, [{"role": "user", "content": "x"}], definiciones=DEFINICIONES,
+        r = await chat.responder(c, [{"role": "user", "content": "x"}], definiciones=DEFINICIONES,
                                     ejecutar=ejecutar, **extra)
     return r, pedidos
 
@@ -121,11 +121,11 @@ async def main():
     try:
         await platicar([llama("consultar", que="pendientes")], 500)
         raise AssertionError("debió fallar")
-    except platica.ErrorModelo as e:
+    except chat.ErrorModelo as e:
         assert e.uso["entrada"] == 10
 
     # Un «demasiadas peticiones» suelto se reintenta una vez, sin repetir la herramienta.
-    platica.ESPERA_429 = 0
+    chat.ESPERA_429 = 0
     antes = len(app.listar_pendientes())
     r, _ = await platicar([llama("agregar_pendiente", texto="otra")], 429, [dice("ok")])
     assert r["texto"] == "ok" and len(app.listar_pendientes()) == antes + 1
@@ -150,7 +150,7 @@ async def main():
 
     # Tope de rondas; en la última ya no puede pedir herramientas.
     r, p = await platicar([llama("consultar", que="luz")])
-    assert len(p) == platica.MAX_RONDAS + 1 and p[-1]["tool_choice"] == "none"
+    assert len(p) == chat.MAX_RONDAS + 1 and p[-1]["tool_choice"] == "none"
 
     # Con búsqueda en internet no recibe ninguna herramienta de JARVIS.
     _, p = await platicar([dice("ok")], buscar=True)
@@ -217,7 +217,22 @@ async def memoria():
         assert (await poner(categoria="temporal")).status_code == 422 and (await poner(caduca="2026-02-31")).status_code == 422
         app.borrar_recuerdo(x["id"])
         r = (await c.get("/api/platica/personalidad")).json()
-        assert [p["valor"] for p in r["perillas"]] == list(platica.PERILLAS.values()) and "perfil" in r
+        assert [p["valor"] for p in r["perillas"]] == list(chat.PERILLAS.values()) and "perfil" in r
+
+    # Perillas: se guardan, llegan al prompt, se deshacen; la iniciativa no se mueve.
+    r, a = await ejecutar("cambiar_perilla", '{"perilla": "sarcasmo", "direccion": "bajar"}')
+    assert app.perillas()["sarcasmo"] == 24 and "no se notará" not in a["texto"]
+    _, p = await platicar([dice("ok")], perillas=app.perillas())
+    assert "Sarcasmo 24/100: Ironía muy rara" in p[0]["instructions"]
+    await usar(a)
+    assert app.perillas() == chat.PERILLAS
+    r, a = await ejecutar("cambiar_perilla", '{"perilla": "sarcasmo", "valor": 45}')
+    assert "no se notará" in a["texto"]
+    await usar(a)
+    for mala in ('{"perilla": "iniciativa", "valor": 50}', '{"perilla": "sarcasmo", "valor": 101}', '{"perilla": "sarcasmo"}',
+                 '{"perilla": "sarcasmo", "valor": 60}', '{"perilla": "../luz", "valor": 1}'):
+        r, a = await ejecutar("cambiar_perilla", mala)
+        assert "error" in r and a is None and app.perillas() == chat.PERILLAS, mala
 
     # Resúmenes: últimos 5, sin el de la plática actual; NADA no guarda y quita el anterior.
     contesta, pedidos = ["Habló de Z."], []

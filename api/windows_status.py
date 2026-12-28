@@ -115,7 +115,7 @@ def leer() -> dict:
     }
 
 
-if __name__ == "__main__":  # autoprueba: python equipo_windows.py
+if __name__ == "__main__":  # autoprueba: python windows_status.py
     _es = " SSID   : Casa 5\n BSSID  : d8:21\n Canal  : 52\n Se\ufffdal  : 82% \n"
     assert leer_wifi(_es) == {"red": "Casa 5", "senal_pct": 82, "banda": "5 GHz"}
     assert leer_wifi(" SSID : x\n Channel : 6\n Signal : 40%\n")["banda"] == "2.4 GHz"

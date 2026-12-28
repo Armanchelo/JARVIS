@@ -6,9 +6,9 @@ rutas empiezan con /api/.
 - Datos personales (pendientes, notas, recordatorios, libros, ajustes) se guardan
   en la laptop, en data/jarvis.db (SQLite), para verlos igual desde cualquier
   dispositivo.
-- /api/sistema lee el estado del equipo directamente de /proc y /sys (en Windows, equipo_windows.py).
+- /api/sistema lee el estado del equipo directamente de /proc y /sys (en Windows, windows_status.py).
 - /api/info junta clima, tipo de cambio y sismos de servicios externos, con caché.
-- /api/platica conversa con el modelo de lenguaje (la personalidad está en platica.py).
+- /api/platica conversa con el modelo de lenguaje (la personalidad está en chat.py).
 - /api/luz guarda el estado de la luz del escritorio (más adelante lo leerá un ESP32).
 
 Las claves de servicios externos van en api/.env (ver .env.example).
@@ -39,8 +39,8 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Res
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
-import equipo_windows
-import platica  # también carga api/.env
+import chat  # también carga api/.env
+import windows_status
 
 RAIZ = Path(__file__).resolve().parent.parent
 DB_PATH = RAIZ / "data" / "jarvis.db"
@@ -156,7 +156,11 @@ async def _respaldar_a_diario() -> None:
 async def lifespan(_app: FastAPI):
     DB_PATH.parent.mkdir(exist_ok=True)
     CAMPO_DIR.mkdir(exist_ok=True)
-    platica.crear_perfil()
+    # Archivos que antes tenían el nombre en español.
+    for viejo, nuevo in (("perfil.md", chat.PERFIL_PATH), ("gnss_elementos.json", ELEMENTOS_PATH)):
+        if (anterior := nuevo.with_name(viejo)).exists() and not nuevo.exists():
+            anterior.rename(nuevo)
+    chat.crear_perfil()
     with closing(db()) as con, con:
         con.executescript(ESQUEMA)
         # Bases creadas antes de estas columnas. Cada mensaje viejo hizo al menos una petición.
@@ -381,7 +385,7 @@ async def uso_platica() -> dict:
     usos = filas("SELECT modelo, SUM(peticiones) AS peticiones, SUM(herramientas) AS herramientas, SUM(entrada) AS entrada, SUM(en_cache) AS en_cache, "
                  "SUM(salida) AS salida, SUM(busquedas) AS busquedas FROM platica_uso "
                  "WHERE cuando >= date('now', 'localtime', 'start of month') GROUP BY modelo")
-    costos = [platica.costo(u["modelo"], u["entrada"], u["en_cache"], u["salida"], u["busquedas"])
+    costos = [chat.costo(u["modelo"], u["entrada"], u["en_cache"], u["salida"], u["busquedas"])
               for u in usos]
     usd = None if None in costos else sum(costos)
     cambio = await _con_cache("cambio", 60 * 60, _cambio)
@@ -393,7 +397,7 @@ async def uso_platica() -> dict:
 def _anotar_uso(uso: dict) -> None:
     ejecutar("INSERT INTO platica_uso (modelo, entrada, en_cache, salida, busquedas, peticiones, herramientas) "
              "VALUES (?, ?, ?, ?, ?, ?, ?)",
-             (platica.MODELO, uso["entrada"], uso["en_cache"], uso["salida"], uso["busquedas"],
+             (chat.MODELO, uso["entrada"], uso["en_cache"], uso["salida"], uso["busquedas"],
               uso["peticiones"], uso["herramientas"]))
 
 
@@ -403,11 +407,11 @@ async def platicar(p: Platica) -> dict:
     if p.mensajes[-1].role != "user":
         raise HTTPException(422, "El último mensaje debe ser del usuario.")
     try:
-        r = await platica.responder(client, [m.model_dump() for m in p.mensajes], p.buscar,
-                                    herramientas.DEFINICIONES, functools.partial(
-                                        herramientas.ejecutar, sin_posicion=p.sin_posicion, platica=p.platica,
-                                        posicion=p.posicion and p.posicion.model_dump()), memoria(p.platica))
-    except platica.ErrorModelo as e:
+        r = await chat.responder(client, [m.model_dump() for m in p.mensajes], p.buscar,
+                                    tools.DEFINICIONES, functools.partial(
+                                        tools.ejecutar, sin_posicion=p.sin_posicion, platica=p.platica,
+                                        posicion=p.posicion and p.posicion.model_dump()), memoria(p.platica), perillas())
+    except chat.ErrorModelo as e:
         if e.uso and e.uso["entrada"]:
             _anotar_uso(e.uso)
         raise HTTPException(502, str(e))
@@ -509,12 +513,31 @@ def memoria(actual: int | None) -> str:
                      + (["Resúmenes de pláticas anteriores:", *resumenes] if resumenes else []))
 
 
+class Perilla(BaseModel):
+    valor: int = Field(ge=0, le=100)
+
+
+def perillas() -> dict[str, int]:
+    return {k: int(ajuste(f"perilla_{k}", str(v))) for k, v in chat.PERILLAS.items()}
+
+
+@app.get("/api/platica/perillas")
+def listar_perillas() -> list[dict]:
+    return [{"id": k, "valor": v, "significa": chat.instruccion(k, v)} for k, v in perillas().items()]
+
+
+@app.put("/api/platica/perillas/{id_}")
+def cambiar_perilla(id_: Literal["sarcasmo", "franqueza", "formalidad", "brevedad", "cuestionamiento"],
+                    p: Perilla) -> dict:
+    """La iniciativa no está en la lista: es fija en 0."""
+    guardar_ajuste(f"perilla_{id_}", str(p.valor))
+    return next(x for x in listar_perillas() if x["id"] == id_)
+
+
 @app.get("/api/platica/personalidad")
 def ver_personalidad() -> dict:
-    """El perfil tal como lo recibe el modelo y las perillas con lo que significa su valor. Solo lectura."""
-    return {"perfil": platica.leer_perfil(),
-            "perillas": [{"nombre": k, "valor": v, "significa": platica.instruccion(k, v)}
-                         for k, v in platica.PERILLAS.items()]}
+    """El perfil tal como lo recibe el modelo y las perillas con lo que significa su valor."""
+    return {"perfil": chat.leer_perfil(), "perillas": listar_perillas()}
 
 
 class PorResumir(BaseModel):
@@ -533,9 +556,9 @@ async def _resumir(p: PorResumir) -> None:
             return
         for intento in range(2):  # nadie ve si falla: se reintenta una vez
             try:
-                texto, uso = await platica.resumir(client, [m.model_dump() for m in p.mensajes])
+                texto, uso = await chat.resumir(client, [m.model_dump() for m in p.mensajes])
                 break
-            except platica.ErrorModelo as e:
+            except chat.ErrorModelo as e:
                 print(f"No se pudo resumir la plática: {e}", flush=True)
         else:
             return
@@ -615,7 +638,7 @@ def _servicio(nombre: str, usuario: bool) -> bool:
 def _sistema() -> dict:
     quien = {"hora": datetime.now(timezone.utc).isoformat(), "equipo": platform.node()}
     if os.name == "nt":
-        return quien | equipo_windows.leer()
+        return quien | windows_status.leer()
     mem = {"MemTotal": 0, "MemAvailable": 0, "SwapTotal": 0, "SwapFree": 0} | _meminfo()
     zram = _leer("/sys/block/zram0/mm_stat").split()
     disco = shutil.disk_usage("/")
@@ -805,7 +828,7 @@ async def _elementos_gnss() -> dict:
 
 # CelesTrak bloquea la IP si se bajan los mismos datos varias veces en 2 h. Por eso la copia va en
 # disco (sobrevive a los reinicios) y, tras un fallo, se espera antes de volver a pedir.
-ELEMENTOS_PATH = RAIZ / "data" / "gnss_elementos.json"
+ELEMENTOS_PATH = RAIZ / "data" / "gnss_elements.json"
 _elementos_candado = asyncio.Lock()  # dos aperturas a la vez hacen una sola descarga
 _elementos_reintento = 0.0  # time.monotonic() a partir del cual se puede volver a pedir
 
@@ -1723,4 +1746,4 @@ async def cambiar_ubicacion(u: Ubicacion) -> dict:
     return _ubicacion()
 
 
-import herramientas  # noqa: E402  al final, porque usa la app ya definida
+import tools  # noqa: E402  al final, porque usa la app ya definida

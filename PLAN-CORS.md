@@ -111,7 +111,7 @@ Como referencia, la SparkFun RTK Reference Station (todo en uno, ZED-F9P con Eth
   - Estimado: menos de 10 GB.
 - Avisos cuando la estación deje de transmitir (encaja con la idea pendiente de avisos con ntfy).
 - Monitoreo de la posición: una solución diaria comparada con las coordenadas fijas detecta si la antena se movió.
-- Documentar en `CLAUDE.md`, `DESARROLLO.md` y en la guía de la herramienta. Incluir `data/cors/` en los respaldos.
+- Documentar en `CLAUDE.md`, `DEVELOPMENT.md` y en la guía de la herramienta. Incluir `data/cors/` en los respaldos.
 
 ## Riesgos
 
