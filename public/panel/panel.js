@@ -54,7 +54,8 @@ async function cambiar(nombre, metodo, ruta, que, objeto, cambio) {
   try { Object.assign(objeto, await api(metodo, ruta, cambio, AbortSignal.timeout(10e3))); }
   catch (e) {
     Object.assign(objeto, antes); f.sigue = 0;
-    aviso = `No se pudo cambiar «${que.length > 40 ? que.slice(0, 39) + '…' : que}». ${e instanceof TypeError || e.name === 'TimeoutError' ? 'JARVIS no responde.' : e.message}`;
+    const cual = que.length > 40 ? que.slice(0, 39) + '…' : que;
+    aviso = e instanceof TypeError || e.name === 'TimeoutError' ? `JARVIS no respondió al cambiar «${cual}». Puede que sí se haya hecho.` : `No se pudo cambiar «${cual}». ${e.message}`;
   }
   enviando.delete(ruta); f.cambiando--;
   pinta(); actualizar();
