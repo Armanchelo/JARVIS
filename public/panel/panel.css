@@ -1,6 +1,5 @@
 /* Panel de pared. Lienzo fijo de 1280x800 que se escala a la pantalla. */
-:root { --fondo: #01040a; --cian: #38b6ff; --claro: #bfe8ff; --texto: #e2f4ff; --medio: #82b4d2; --linea: #14507a; --relleno: #051422; --ambar: #ffbe5c;
-  --corte: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); }
+:root { --fondo: #01040a; --cian: #38b6ff; --claro: #bfe8ff; --texto: #e2f4ff; --medio: #82b4d2; --linea: #14507a; --relleno: #051422; --ambar: #ffbe5c; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: clip; background: var(--fondo); }
 body { font-family: 'Atkinson Hyperlegible Next', system-ui, sans-serif; color: var(--texto); user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -10,12 +9,14 @@ button { cursor: pointer; }
 ul { list-style: none; padding: 0; }
 [hidden] { display: none !important; }
 
-/* Marco de esquinas cortadas: el borde es el fondo y ::before lo rellena. Todo lo que se toca lo lleva. */
-.marco { position: relative; isolation: isolate; border: 0; background: var(--linea); clip-path: var(--corte); }
-.marco::before { content: ''; position: absolute; inset: 2px; z-index: -1; background: var(--relleno); clip-path: var(--corte); }
-.marco:focus-visible { outline: 0; background: var(--ambar); }
+/* Esquinas cortadas a 16px. Son un degradado y no clip-path: con clip-path, la GPU de la tablet dibujaba el panel rasgado. */
+.marco, .marco::before, form button, .confirmar { background: linear-gradient(135deg, transparent 11px, var(--tinta) 11.6px calc(100% - 11.6px), transparent calc(100% - 11px)); }
+/* Marco: el borde es el fondo y ::before lo rellena. Todo lo que se toca lo lleva. */
+.marco { position: relative; isolation: isolate; border: 0; --tinta: var(--linea); }
+.marco::before { content: ''; position: absolute; inset: 2px; z-index: -1; --tinta: var(--relleno); }
+.marco:focus-visible { outline: 0; --tinta: var(--ambar); }
 .marco:focus-visible::before { inset: 5px; }
-.marco:active::before { background: #0c3352; }
+.marco:active::before { --tinta: #0c3352; }
 
 /* Lienzo fijo de 1280x800, el tamaño real de la tablet; se escala a la ventana. */
 #lienzo { position: absolute; left: 50%; top: 50%; width: 1280px; height: 800px; transform-origin: 0 0; overflow: clip;
@@ -76,8 +77,8 @@ svg.icono { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: r
 .fila[aria-busy=true] > * { opacity: .5; }
 .luz { flex: 0 0 250px; flex-direction: column; justify-content: center; gap: 12px; font-size: 30px; }
 .luz svg { width: 96px; height: 96px; }
-.luz[aria-pressed=true] { background: var(--ambar); color: var(--ambar); }
-.luz[aria-pressed=true]::before { background: #33250b; }
+.luz[aria-pressed=true] { --tinta: var(--ambar); color: var(--ambar); }
+.luz[aria-pressed=true]::before { --tinta: #33250b; }
 .casilla { flex: none; width: 36px; height: 36px; border: 3px solid var(--cian); border-radius: 8px; }
 [aria-checked=true] > .casilla { background: var(--cian); }
 [aria-checked=true] > .casilla::after { content: ''; display: block; width: 10px; height: 18px; margin: 2px 0 0 10px; border: solid #001a2c; border-width: 0 5px 5px 0; transform: rotate(45deg); }
@@ -110,10 +111,10 @@ svg.icono { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: r
 form { flex: none; display: flex; gap: 10px; }
 form input { flex: 1; min-width: 0; height: 72px; padding: 0 18px; font-size: 27px; background: #020a13; border: 2px solid var(--medio); border-radius: 0; user-select: text; }
 form input::placeholder { color: var(--medio); }
-form button, .confirmar { height: 72px; padding: 0 20px; font-size: 26px; font-weight: 700; background: var(--cian); color: #001a2c; border: 0; clip-path: var(--corte); }
-form .globo { width: 72px; padding: 0; display: grid; place-items: center; background: var(--linea); color: var(--claro); }
-form .globo[aria-pressed=true] { background: var(--cian); color: #001a2c; }
-form button:focus-visible, .confirmar:focus-visible { background: var(--ambar); color: #001a2c; }
+form button, .confirmar { height: 72px; padding: 0 20px; font-size: 26px; font-weight: 700; --tinta: var(--cian); color: #001a2c; border: 0; }
+form .globo { width: 72px; padding: 0; display: grid; place-items: center; --tinta: var(--linea); color: var(--claro); }
+form .globo[aria-pressed=true] { --tinta: var(--cian); color: #001a2c; }
+form button:focus-visible, .confirmar:focus-visible { --tinta: var(--ambar); color: #001a2c; }
 form button:disabled, .acciones button:disabled { opacity: .5; }
 .escribe #panel { top: 12px; height: calc(776px - var(--teclado)); padding: 18px 28px; }
 #panel:has(#terminar:not([hidden]))::after { display: none; }
@@ -146,9 +147,9 @@ form .icono { width: 42px; height: 42px; }
 #lista :disabled { opacity: .3; cursor: default; }
 .opciones { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 30px; }
 .opciones .marco { min-height: 72px; font-size: 26px; }
-.opciones [aria-checked=true] { background: var(--claro); color: #001a2c; font-weight: 700; }
-.opciones [aria-checked=true]::before { background: var(--cian); }
-.opciones [aria-checked=true]:focus-visible { background: var(--ambar); }
+.opciones [aria-checked=true] { --tinta: var(--claro); color: #001a2c; font-weight: 700; }
+.opciones [aria-checked=true]::before { --tinta: var(--cian); }
+.opciones [aria-checked=true]:focus-visible { --tinta: var(--ambar); }
 
 #cuadros { position: absolute; left: 48px; bottom: 14px; font-size: 20px; color: var(--ambar); }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
