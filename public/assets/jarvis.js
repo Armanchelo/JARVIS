@@ -187,7 +187,7 @@ addEventListener('keydown', e => {
 //   luz:         la tira LED y el área que ilumina
 const ESCENAS = {
   horizontal: {
-    foto: 'assets/room-h-4k.webp', fondo: 'assets/room-h-background.webp', ancho: 5504, alto: 3072,
+    foto: '../assets/room-h-4k.webp', fondo: '../assets/room-h-background.webp', ancho: 5504, alto: 3072,
     superficies: {
       pizarron: [[1658, 853], [2212, 878], [2274, 1750], [1761, 1760]],
       laptop: [[1995.5, 1481], [2294.6, 1453.5], [2311.5, 1608], [2015, 1658]],
@@ -201,7 +201,7 @@ const ESCENAS = {
     },
   },
   vertical: {
-    foto: 'assets/room-v-4k.webp', fondo: 'assets/room-v-background.webp', ancho: 3600, alto: 6400,
+    foto: '../assets/room-v-4k.webp', fondo: '../assets/room-v-background.webp', ancho: 3600, alto: 6400,
     superficies: {
       pizarron: [[102, 2152], [882, 2233], [937, 3340], [255, 3355]],
       laptop: [[558, 3017], [975, 2980], [993, 3190], [592, 3262]],
@@ -840,7 +840,7 @@ async function cargarHerramientas() {
   if (herramientasCargadas) return;
   const [sh, otros] = await Promise.allSettled([
     fetch('/shparro/tools.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()),
-    fetch('projects.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()),
+    fetch('../projects.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()),
   ]);
   const base = new URL('/shparro/', location.origin);
   $('#apps-shparro').replaceChildren(...(sh.status === 'fulfilled'
@@ -859,7 +859,7 @@ async function previaHerramientas() {
   try {
     const [sh, otros] = await Promise.all([
       fetch('/shparro/tools.json').then(r => r.json()),
-      fetch('projects.json').then(r => r.json())]);
+      fetch('../projects.json').then(r => r.json())]);
     previaMonitor([
       ...sh.map(t => ({ icono: t.icon, nombre: t.shortName || t.name })),
       ...otros.map(t => ({ icono: t.icono, nombre: t.nombre })),

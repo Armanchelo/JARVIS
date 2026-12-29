@@ -1,9 +1,12 @@
-// Portada (prototipo): un círculo graduado con las secciones; si una tiene más adentro, le sale un segundo círculo.
+// Portada: un círculo graduado con las secciones; si una tiene más adentro, le sale un segundo círculo.
 import { CLIMA, api, cuandoTexto, duracion, h, haceTexto, lugarSismo } from '../assets/common.js';
 import { faseLuna, siguiente, vuelta } from '../panel/logic.js';
 import { crearFondo, crearNube, formaNotas, formaSismos, proyectar } from './cloud.js';
+import { crearPlatica } from '../panel/chat.js';
+import { editar } from './editor.js';
 import { crearTablero } from './gauges.js';
 import { areaEn, AREAS, crearMaqueta, enArea, enCuarto, formaCasa, rotulos } from './house.js';
+import { memoria } from './memory.js';
 
 const $ = s => document.querySelector(s), svg = t => `<svg viewBox="0 0 24 24" aria-hidden="true">${t}</svg>`;
 const datos = {};
@@ -16,11 +19,27 @@ const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const vivos = nombre => datos[nombre].filter(t => !t.hecho || t.reciente);
 function tarea(nombre, t) {
   const vence = t.cuando && !t.hecho && new Date(t.cuando) < new Date();
-  return h('button', { class: `fila ${vence ? 'vencido' : ''}`, role: 'checkbox', 'aria-checked': String(!!t.hecho), async onclick() {
+  return h('div', { class: `fila tarea ${vence ? 'vencido' : ''}` }, h('button', { role: 'checkbox', 'aria-checked': String(!!t.hecho), async onclick() {
     t.hecho = t.hecho ? 0 : 1; t.reciente = true; pintar();
     try { await api('PATCH', `/${nombre}/${t.id}`, { hecho: !!t.hecho }); } catch { t.hecho = t.hecho ? 0 : 1; pintar(); estado(false); }
-  } }, h('i', { class: 'casilla' }), h('span', {}, t.texto, t.cuando && h('small', {}, (vence ? 'Venció: ' : '') + cuandoTexto(t.cuando))));
+  } }, h('i', { class: 'casilla' }), h('span', {}, t.texto, t.cuando && h('small', {}, (vence ? 'Venció: ' : '') + cuandoTexto(t.cuando)))), h('button', { class: 'lapiz', 'aria-label': `Cambiar: ${t.texto}`, innerHTML: LAPIZ, onclick: () => EDITA[nombre](t) }));
 }
+
+// Agregar (sin `x`) o cambiar. La API usa PATCH en pendientes y recordatorios, y PUT en notas y libros.
+const LAPIZ = svg('<path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19zM14 6.500l3.500 3.500"/>');
+const edita = (nombre, titulo, campos, base = () => ({})) => x => editar({ titulo: `${x?.id ? 'Cambiar' : titulo[0]} ${titulo[1]}`, campos, valores: { ...base(), ...x },
+  async guardar(v) { const extra = nombre === 'notas' ? { color: x?.color ?? 'amarillo' } : {}; await (x?.id ? api(nombre === 'notas' || nombre === 'libros' ? 'PUT' : 'PATCH', `/${nombre}/${x.id}`, { ...v, ...extra }) : api('POST', `/${nombre}`, { ...v, ...extra })); pedir(seccion()); },
+  borrar: x?.id && (async () => { await api('DELETE', `/${nombre}/${x.id}`); pedir(seccion()); }) });
+const ESTADOS = { leyendo: 'Leyendo', 'por-leer': 'Por leer', leido: 'Leído', abandonado: 'Abandonado' };
+const proximaHora = () => { const f = new Date(Date.now() + 36e5), dos = n => String(n).padStart(2, '0'); return `${f.getFullYear()}-${dos(f.getMonth() + 1)}-${dos(f.getDate())}T${dos(f.getHours())}:00`; };
+const EDITA = {
+  pendientes: edita('pendientes', ['Agregar', 'pendiente'], [{ id: 'texto', nombre: 'Qué hay que hacer', max: 500, requerido: true }]),
+  recordatorios: edita('recordatorios', ['Agregar', 'recordatorio'], [{ id: 'texto', nombre: 'Qué recordar', max: 500, requerido: true }, { id: 'cuando', nombre: 'Cuándo', tipo: 'datetime-local', requerido: true }], () => ({ cuando: proximaHora() })),
+  notas: edita('notas', ['Agregar', 'nota'], [{ id: 'texto', nombre: 'Nota', tipo: 'largo', renglones: 9, max: 4000, requerido: true }]),
+  libros: edita('libros', ['Agregar', 'libro'], [{ id: 'titulo', nombre: 'Título', max: 300, requerido: true }, { id: 'autor', nombre: 'Autor', max: 200 }, { id: 'estado', nombre: 'Estado', tipo: ESTADOS }, { id: 'notas', nombre: 'Notas', tipo: 'largo', renglones: 3, max: 4000 }]),
+};
+const agregar = (nombre, texto, base) => h('button', { class: 'agregar', onclick: () => EDITA[nombre](base) }, h('span', { innerHTML: svg('<path d="M12 5v14M5 12h14"/>') }), texto);
+const cambiarCiudad = () => editar({ titulo: 'Cambiar ciudad', campos: [{ id: 'ciudad', nombre: 'Ciudad para el clima', requerido: true, max: 100, ejemplo: clima()?.lugar }], async guardar(v) { await api('PUT', '/ajustes/ubicacion', v); pedir(seccion()); } });
 
 let caja;
 function conversor(cambio) {                                                   // se conserva entre refrescos: no borra lo que se está escribiendo
@@ -46,35 +65,37 @@ const SECCIONES = [
           h('h2', {}, 'Lo que sigue'), r ? fila(r.texto, null, (r.vencido ? 'Venció: ' : '') + cuandoTexto(r.cuando), r.vencido ? 'vencido' : '') : vacio('Sin recordatorios próximos.'), ...vivos('pendientes').slice(0, 3).map(p => tarea('pendientes', p))]; } },
     { id: 'cielo', nombre: 'Cielo', forma: 'cielo', resumen: () => clima() ? CLIMA[clima().actual.weather_code] ?? 'Clima' : 'No se pudo consultar el clima',
       hoja() { const c = clima(); return [c && h('div', { class: 'cifras' }, cifra(`${Math.round(c.actual.temperature_2m)}°`, 'Ahora'), cifra(`${Math.round(c.max)}°`, 'Máxima'), cifra(`${Math.round(c.min)}°`, 'Mínima')),
-        c && fila('Lluvia', `${c.lluvia_prob ?? 0} %`), c && fila('Sol', `${c.amanecer.slice(11, 16)} a ${c.atardecer.slice(11, 16)}`), fila('Luna', faseLuna(new Date()))]; } },
+        c && fila('Lluvia', `${c.lluvia_prob ?? 0} %`), c && fila('Sol', `${c.amanecer.slice(11, 16)} a ${c.atardecer.slice(11, 16)}`), fila('Luna', faseLuna(new Date())), h('button', { class: 'fila', onclick: cambiarCiudad }, h('span', {}, 'Ciudad'), h('b', {}, `${c?.lugar ?? ''} ›`))]; } },
     { id: 'sismos', nombre: 'Sismos', forma: () => formaSismos(datos.info.sismos ?? []), vistaDe: 'mapa', resumen: () => 'México, últimos 3 días', hoja() { const s = datos.info.sismos; return s?.length ? s.map(q => fila(lugarSismo(q.lugar), q.magnitud.toFixed(1), haceTexto(q.hora))) : [vacio(s ? 'Ninguno de magnitud 3.5 o más.' : 'No se pudo consultar el reporte.')]; } },
     { id: 'dolar', nombre: 'Dólar', forma: 'dolar', resumen: () => 'Tipo de cambio', hoja() { const c = datos.info.cambio; return c ? [h('div', { class: 'cifras' }, cifra(c.usd_mxn.toFixed(2), 'Pesos por dólar')), conversor(c.usd_mxn).nodo] : [vacio('Sin dato por ahora.')]; } }] },
   { id: 'agenda', nombre: 'Agenda', usa: ['pendientes', 'recordatorios'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>', sub: () => [
-    { id: 'recordatorios', nombre: 'Con fecha', titulo: 'Recordatorios', forma: 'reloj', resumen: () => `${hechos('recordatorios')} por venir o vencidos`, hoja: () => vivos('recordatorios').sort((a, b) => a.cuando.localeCompare(b.cuando)).map(r => tarea('recordatorios', r)) },
-    { id: 'pendientes', nombre: 'Sin fecha', titulo: 'Pendientes', forma: 'lista', resumen: () => `${hechos('pendientes')} por hacer`, hoja: () => vivos('pendientes').map(p => tarea('pendientes', p)) }] },
-  { id: 'notas', nombre: 'Notas', usa: ['notas'], icono: '<path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6"/>', forma: () => formaNotas(datos.notas.length), resumen: () => plural(datos.notas.length, 'nota', 'notas'), hoja: () => datos.notas.length ? datos.notas.map(n => { const [uno, ...mas] = n.texto.split('\n'); return h('article', { class: 'nota' }, h('p', {}, uno), mas.length > 0 && h('p', { class: 'mas' }, mas.join('\n'))); }) : [vacio('Sin notas.')] },
+    { id: 'recordatorios', nombre: 'Con fecha', titulo: 'Recordatorios', forma: 'reloj', resumen: () => `${hechos('recordatorios')} por venir o vencidos`, hoja: () => [agregar('recordatorios', 'Agregar recordatorio'), ...vivos('recordatorios').sort((a, b) => a.cuando.localeCompare(b.cuando)).map(r => tarea('recordatorios', r))] },
+    { id: 'pendientes', nombre: 'Sin fecha', titulo: 'Pendientes', forma: 'lista', resumen: () => `${hechos('pendientes')} por hacer`, hoja: () => [agregar('pendientes', 'Agregar pendiente'), ...vivos('pendientes').map(p => tarea('pendientes', p))] },
+    { id: 'hechas', nombre: 'Hechas', forma: 'lista', resumen: () => 'Quite la marca para regresar una a la lista', hoja() { const l = ['recordatorios', 'pendientes'].flatMap(n => datos[n].filter(t => t.hecho || t.reciente).map(t => tarea(n, t))); return l.length ? l : [vacio('Nada por aquí.')]; } }] },
+  { id: 'notas', nombre: 'Notas', usa: ['notas'], icono: '<path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6"/>', forma: () => formaNotas(datos.notas.length), resumen: () => plural(datos.notas.length, 'nota', 'notas'), hoja: () => [agregar('notas', 'Agregar nota'), ...(datos.notas.length ? datos.notas.map(n => { const [uno, ...mas] = n.texto.split('\n'); return h('button', { class: 'nota', onclick: () => EDITA.notas(n) }, h('span', {}, uno || 'Sin texto'), mas.length > 0 && h('span', { class: 'mas' }, mas.join('\n'))); }) : [vacio('Sin notas.')])] },
   { id: 'shparro', nombre: 'SHParro', usa: ['herramientas'], icono: '<path d="M12 3v3M6 6h12v7H6zM9 9.500h6M8 13l-3 8M16 13l3 8M12 13v8"/>', sub: () => datos.herramientas.filter(t => t.status === 'available').map(t => (
-    { id: t.id, nombre: t.shortName, titulo: t.name, forma: t.id, grande: true, resumen: () => t.description, hoja: () => [abrir(new URL(t.path, location.origin + '/shparro/').pathname, 'Abrir herramienta'), h('p', { class: 'vacio tipo' }, t.category + (t.offline ? '. Funciona sin internet.' : '.'))] })) },
+    { id: t.id, nombre: t.shortName, titulo: t.name, forma: t.id, grande: true, resumen: () => t.description, hoja: () => [abrir(new URL(t.path, location.origin + '/shparro/').pathname, 'Abrir herramienta'), h('a', { class: 'portal', href: '/shparro/' }, 'Ver todo SHParro'), h('p', { class: 'vacio tipo' }, t.category + (t.offline ? '. Funciona sin internet.' : '.'))] })) },
   { id: 'servidor', nombre: 'Servidor', usa: ['sistema'], icono: '<path d="M4 4h16v7H4zM4 13h16v7H4zM8 7.500h.01M8 16.500h.01M12 7.500h5M12 16.500h5"/>', forma: 'servidor',
     resumen() { const caidos = Object.entries(datos.sistema.servicios).filter(([, v]) => !v).map(([n]) => n); return caidos.length ? `Detenido: ${caidos.join(', ')}` : `Funciona bien. Encendido hace ${duracion(datos.sistema.encendido_seg)}`; },
     ancho: true, cada: 4, hoja() { tablero.pon(datos.sistema); return [tablero.nodo]; } },
   { id: 'libros', nombre: 'Libros', usa: ['libros'], icono: '<path d="M4 4h5v16H4zM9 4h5v16H9zM14.500 5l4.500-1 3 15.500-4.500 1z"/>', sub: () => [['leyendo', 'Leyendo'], ['por-leer', 'Por leer'], ['leido', 'Leídos'], ['abandonado', 'Abandonados']].map(([e, nombre]) => { const l = datos.libros.filter(x => x.estado === e);
-    return { id: e, nombre, forma: 'libros:' + e, resumen: () => plural(l.length, 'libro', 'libros'), hoja: () => l.length ? l.map(x => fila(x.titulo, null, x.autor)) : [vacio('Aún no hay libros aquí.')] }; }) },
+    return { id: e, nombre, forma: 'libros:' + e, resumen: () => plural(l.length, 'libro', 'libros'), hoja: () => [agregar('libros', 'Agregar libro', { estado: e }), ...(l.length ? l.map(x => h('button', { class: 'fila', onclick: () => EDITA.libros(x) }, h('span', {}, x.titulo, x.autor && h('small', {}, x.autor)), h('b', { 'aria-hidden': 'true' }, '›'))) : [vacio('Aún no hay libros aquí.')])] }; }) },
   { id: 'casa', nombre: 'Casa', usa: ['luz'], icono: '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>', sub: () => [
     { id: 'toda', nombre: 'Toda', titulo: 'Casa', forma: () => formaCasa('toda', datos.luz.encendida), vistaDe: 'casa', resumen: () => datos.luz.encendida ? 'Una luz encendida' : 'Todo apagado', hoja: () => [vacio('Elija un área para ver qué hay en ella.')] },
-    ...AREAS.map(a => ({ id: a.id, nombre: a.nombre, forma: () => formaCasa(a.id, datos.luz.encendida), vistaDe: 'casa', resumen: () => { const n = enArea(a.id).length; return n ? plural(n, 'aparato', 'aparatos') : 'Aún no hay aparatos en esta área'; }, hoja: () => enArea(a.id).map(aparato) }))] },
+    ...AREAS.map(a => ({ id: a.id, nombre: a.nombre, forma: () => formaCasa(a.id, datos.luz.encendida), vistaDe: 'casa', resumen: () => { const n = enArea(a.id).length; return n ? plural(n, 'aparato', 'aparatos') : 'Aún no hay aparatos en esta área'; }, hoja: () => [...enArea(a.id).map(aparato), a.id === 'cuarto' && h('a', { class: 'fila', href: '/cuarto/' }, h('span', {}, 'La foto del cuarto'), h('b', { 'aria-hidden': 'true' }, '›'))] }))] },
 ];
 const N = SECCIONES.length, SERVIDOR = SECCIONES.find(s => s.id === 'servidor');
 
 // ---------------------------------------------------------------- Datos y hoja
 const estado = bien => { $('#enlace').textContent = bien ? 'JARVIS en línea' : 'JARVIS no responde'; $('#enlace').className = bien ? '' : 'caido'; };
 async function pedir(s) {
-  s.pedida = Date.now();
+  s.pedida = Date.now(); const antes = JSON.stringify(s.usa.map(n => datos[n])), fallaba = s.falla;
   try {
     await Promise.all(s.usa.map(async n => { datos[n] = n === 'herramientas' ? await fetch('/shparro/tools.json').then(r => { if (!r.ok) throw Error(r.status); return r.json(); }) : await api('GET', '/' + n, undefined, AbortSignal.timeout(20e3)); }));
     estado(true); s.falla = false;
   } catch { estado(false); s.falla = true; }
-  if (s === seccion()) { armarSub(); pintar(); }
+  if (s !== seccion() || !s.falla && !fallaba && $('#contenido').contains(document.activeElement) && antes === JSON.stringify(s.usa.map(n => datos[n]))) return;   // sin novedad, quien va con el teclado no pierde su lugar
+  armarSub(); pintar();
 }
 const seccion = () => SECCIONES[actual], listo = s => s.usa.every(n => datos[n] !== undefined);
 const hojaActual = () => subs[sub.cual] ?? seccion();
@@ -101,6 +122,10 @@ function rotular(id) {
   $('#letreros').replaceChildren(...letreros.map(l => l.e));
 }
 function pintar(entra = false) {
+  if (platicando) {
+    modo = 'platica'; document.body.classList.remove('grande', 'en-casa', 'ancho'); rotular(null);
+    clearTimeout(forma); nube?.forma('jarvis', calma.matches); vista.meta = metaVista(); return;
+  }
   const s = seccion(), bien = listo(s) && (!s.sub || subs.length), v = hojaActual(), c = $('#contenido');
   const titulo = v.titulo ?? v.nombre;
   if (entra || $('#titulo').getAttribute('aria-label') !== titulo) descifrar($('#titulo'), titulo);
@@ -139,6 +164,11 @@ function medir() {
 const metaVista = () => {
   const v = { inc: .3, gira: 0, vaiven: .55 };
   if (modo === 'casa') Object.assign(v, { inc: .74, gira: .42, vaiven: .1 }); else if (modo === 'mapa') Object.assign(v, { inc: .85, gira: 0, vaiven: .22 });
+  if (modo === 'platica') {
+    Object.assign(v, { inc: .12, gira: 0, vaiven: .5 });
+    if (platica.hay() || !$('#memoria').hidden) return { ...v, ...(movil ? { x: 46, y: 84, escala: 19, alfa: .16 } : { x: W * .47 + 30, y: $('#platica header').offsetTop + $('#platica').offsetTop + 32, escala: 29, alfa: .2 }) };
+    return { ...v, x: movil ? W / 2 : W * .68, y: H * (movil ? .5 : .56), escala: Math.min(H * .19, W * .3), alfa: .9 };
+  }
   if (movil) return { ...v, ...(modo === 'casa' ? { x: W * .5, y: H * .475, escala: Math.min(W * .3, H * .132), alfa: .45 } : modo === 'grande' ? { x: W / 2, y: H * .41, escala: Math.min(W * .3, H * .125), alfa: .95 } : { x: W * .8, y: H * (modo === 'ancho' ? .135 : .15), escala: modo === 'ancho' ? 54 : 74, alfa: .55 }) };
   const chica = W < 1600, dentro = pisado && pisado !== 'toda';
   if (modo === 'casa' && chica && dentro) return { ...v, x: W * .81, y: H * .6, escala: Math.min(H * .25, W * .135), alfa: .5 };
@@ -160,6 +190,7 @@ function armarSub() {                                                          /
   sucio = true;
 }
 function elegir(i) {
+  if (actual >= 0 && platicando) verPlatica(false, true);
   actual = i; subs = []; subDe = null; submarcas = []; $('#submarcas').replaceChildren(); sub.cual = 0; abreMeta = 0; abreEn = performance.now() + 170;
   armarSub(); pintar(true); pedir(seccion());
 }
@@ -173,7 +204,7 @@ function colocar() {                                                           /
   circulo.classList.toggle('doble', abreMeta === 1);
   if (subs.length) {
     const s = Math.min(subs.length - 1, Math.max(0, Math.round(-sub.angulo / sub.paso)));
-    if (s !== sub.cual) { sub.cual = s; pintar(true); }
+    if (s !== sub.cual) { sub.cual = s; if (platicando) verPlatica(false, true); pintar(true); }
     submarcas.forEach((b, i) => { const d = i * sub.paso + sub.angulo; pon(b, d, movil ? dos - 46 : dos - R * .15, abre < .5 || Math.abs(d) > (movil ? 30 : 60), i === s); b.style.opacity = Math.max(0, abre * 2 - 1); });
   }
   $('#agarre').style.setProperty('--d', `${2 * (abre > .5 ? dos + 14 : uno + 14)}px`);
@@ -223,7 +254,7 @@ function dibujar(t, entrada) {
 }
 
 // ---------------------------------------------------------------- Movimiento
-const ruta = () => history.replaceState(null, '', '#' + seccion().id + (subs[sub.cual] && sub.cual ? '/' + subs[sub.cual].id : ''));
+const ruta = () => platicando || history.replaceState(null, '', '#' + seccion().id + (subs[sub.cual] && sub.cual ? '/' + subs[sub.cual].id : ''));
 function ir(d, meta) {
   if (d === sub) meta = Math.max(-(subs.length - 1) * sub.paso, Math.min(0, meta));
   d.destino = meta; d.anim = { desde: d.angulo, inicio: performance.now(), dura: calma.matches ? 0 : 320 + Math.min(480, Math.abs(meta - d.angulo) * 5) };
@@ -272,7 +303,8 @@ circulo.onpointerup = circulo.onpointercancel = e => {
 let ultima = 0;
 circulo.addEventListener('wheel', e => { e.preventDefault(); if (performance.now() - ultima > 150) { ultima = performance.now(); avanzar(cualDial(e), e.deltaY > 0 ? 1 : -1); } }, { passive: false });
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
+  if (platicando && e.key === 'Escape' && !e.target.closest('dialog')) return cerrarPlatica();
+  if (platicando || e.target.closest('input, textarea, select, dialog')) return;
   const n = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
   if (n && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); avanzar(/Left|Right/.test(e.key) && subs.length > 1 ? sub : mayor, n); }   // arriba y abajo, secciones; a los lados, lo de adentro
 });
@@ -285,15 +317,58 @@ let nube = null, fondo = null, sobre = null;
 const maqueta = crearMaqueta($('#maqueta'));
 try { fondo = crearFondo($('#fondo')); nube = crearNube($('#nube'), innerWidth < 900 ? 14000 : 26000); } catch (e) { console.error(e); }                    // sin WebGL la portada sirve igual
 $('#nube').addEventListener('webglcontextlost', () => { nube = null; });
+
+// ---------------------------------------------------------------- Plática: la barra de abajo siempre está; al usarla, la hoja le deja su lugar
+let platicando = false, propia = false;
+const platica = crearPlatica({
+  pinta() { if (platicando) { document.body.classList.toggle('con-mensajes', platica.hay()); pintar(); } ajustarRenglones(); },
+  cambio: () => pedir(seccion()), enReposo: () => false, varias: true,
+  textos: { escribe: 'Pregúntele algo a JARVIS', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
+});
+function ajustarRenglones() { platica.inp.style.height = 'auto'; platica.inp.style.height = `${Math.min(platica.inp.scrollHeight, 180)}px`; }
+/** `gira`: se sale porque se giró el círculo, y entonces él escribe la dirección. */
+function verPlatica(si, gira) {
+  if (platicando === si) return;
+  platicando = si; document.body.classList.toggle('platicando', si); $('#platica').hidden = !si; $('#hoja').inert = si;
+  if (si) { document.body.classList.toggle('con-mensajes', platica.hay()); platica.alUltimo(); }
+  else { verMemoria(false); propia = false; if (!gira) pintar(true); }
+  if (si) pintar();
+}
+function abrirPlatica() { if (platicando) return; history.pushState(null, '', '#platica'); propia = true; verPlatica(true); }
+function cerrarPlatica() { platica.inp.blur(); if (propia) history.back(); else { verPlatica(false); ruta(); } }
+async function verMemoria(si) {
+  const m = $('#memoria'); m.hidden = !si; platica.nodos[1].hidden = si; botonMemoria.setAttribute('aria-expanded', String(si)); document.body.classList.toggle('en-memoria', si);
+  if (platicando) pintar();
+  if (!si) return m.replaceChildren();
+  const llena = async () => { try { m.replaceChildren(...await memoria(llena)); } catch (e) { m.replaceChildren(vacio(`No se pudo leer la memoria. ${e.message}`)); } };
+  m.replaceChildren(vacio('Cargando')); llena();
+}
+const botonMemoria = h('button', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'memoria', onclick: () => verMemoria($('#memoria').hidden) }, 'Memoria');
+$('#opciones').append(botonMemoria, platica.nodos[0], h('button', { type: 'button', onclick: cerrarPlatica }, 'Cerrar'));
+$('#platica').append(platica.nodos[1], platica.nodos[2]); $('#platicar').append(platica.nodos[3]);
+platica.nodos[3].lastChild.setAttribute('aria-label', 'Enviar'); platica.nodos[3].lastChild.innerHTML = svg('<path d="M5 12h14M13 6l6 6-6 6"/>');
+platica.inp.addEventListener('click', abrirPlatica); platica.inp.addEventListener('input', () => { abrirPlatica(); ajustarRenglones(); });
+platica.nodos[3].addEventListener('submit', () => { abrirPlatica(); if (!$('#memoria').hidden) verMemoria(false); }, true);
+const vv = window.visualViewport, teclado = () => document.documentElement.style.setProperty('--teclado', `${vv.scale > 1.01 ? 0 : Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
+vv?.addEventListener('resize', teclado); vv?.addEventListener('scroll', teclado);
+
+// Las direcciones de la portada anterior (#/pizarron) siguen sirviendo
+const ANTES = { pizarron: 'agenda', herramientas: 'shparro' }, lugar = () => { const [a, b] = location.hash.replace(/^#\/?/, '').split('/'); return [ANTES[a] ?? a, b]; };
+addEventListener('popstate', () => {
+  const [a, b] = lugar(); if (a === 'platica') return verPlatica(true);
+  verPlatica(false); const i = SECCIONES.findIndex(s => s.id === a);
+  if (i >= 0 && i !== actual) girarA(mayor, i); else if (subs.length) girarA(sub, Math.max(0, subs.findIndex(s => s.id === b)));
+});
+
 medir(); addEventListener('resize', () => { medir(); reloj(); });
-const inicial = Math.max(0, SECCIONES.findIndex(s => s.id === location.hash.slice(1).split('/')[0]));
-mayor.angulo = mayor.destino = -inicial * mayor.paso; colocar(); Object.assign(vista, vista.meta, { alfa: 0 });
+const inicial = Math.max(0, SECCIONES.findIndex(s => s.id === lugar()[0]));
+mayor.angulo = mayor.destino = -inicial * mayor.paso; colocar(); if (lugar()[0] === 'platica') verPlatica(true); platica.pintar(); Object.assign(vista, vista.meta, { alfa: 0 });
 reloj(); setInterval(reloj, 1000); requestAnimationFrame(bucle);
 setInterval(() => { const s = seccion(); if (!document.hidden && Date.now() - (s.pedida ?? 0) >= 1000 * (s.cada ?? 15)) pedir(s);
   if (!document.hidden && s !== SERVIDOR && Date.now() - (SERVIDOR.pedida ?? 0) >= 9000) pedir(SERVIDOR).then(() => datos.sistema && tablero.pon(datos.sistema)); }, 1000);   // la historia se junta desde que abre la portada
 // Tocar el piso de un área entra; adentro, tocar un aparato lo usa y tocar fuera regresa a toda la casa
 addEventListener('click', e => {
-  if (modo !== 'casa' || e.target.closest('button, a, input, #circulo, #platicar, #contenido')) return;
+  if (modo !== 'casa' || e.target.closest('button, a, input, dialog, #circulo, #platicar, #contenido')) return;
   if (pisado === 'toda') { const a = areaEn(e.clientX, e.clientY, vista); if (a) girarA(sub, subs.findIndex(s => s.id === a)); return; }
   const cerca = letreros.map(l => { const [x, y] = proyectar(l.punto, vista); return { l, d: Math.hypot(e.clientX - x, e.clientY - y - 14) }; }).sort((a, b) => a.d - b.d)[0];
   if (cerca?.d < 46) cerca.l.e.click(); else if (!enCuarto(pisado, e.clientX, e.clientY, vista)) girarA(sub, 0);

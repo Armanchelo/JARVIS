@@ -46,6 +46,7 @@ export const FORMAS = {
   'table-extract': () => [...Array.from({ length: 6 }, (_, i) => li([-.95, .65 - i * .26, 0], [.95, .65 - i * .26, 0])), ...Array.from({ length: 5 }, (_, i) => li([-.95 + i * .475, .65, 0], [-.95 + i * .475, -.65, 0])), sup(2.5, (a, b) => [-.475 + .475 * a, .39 - .26 * b, .3], 1), ...poli([[-.475, .39, .3], [0, .39, .3], [0, .13, .3], [-.475, .13, .3]], 1), sup(2, (a, b) => [1.9 * a - .95, .65 - .26 * b, 0])],
   rpp: () => [...hoja(-.1, 0, 0, 0), ...Array.from({ length: 3 }, (_, i) => li([-.4, .58 - i * .13, -.1], [.4 - i * .15, .58 - i * .13, -.1])), ...poli([[-.38, -.05, .15], [.1, .12, .15], [.42, -.15, .15], [.2, -.55, .15], [-.3, -.45, .15]], 1), ...[[-.38, -.05], [.1, .12], [.42, -.15], [.2, -.55], [-.3, -.45]].map(([x, y]) => bola([x, y, .15], .035, .35, 1))],
   estacion: () => globo(.9),
+  jarvis: () => [arco([0, 0, 0], 1, X, Y), arco([0, 0, 0], .74, X, Y), arco([0, 0, -.14], .74, X, Y), bola([0, 0, 0], .2, 2.5, 1), arco([0, 0, 0], .34, X, Y), ...Array.from({ length: 10 }, (_, i) => { const a = i * T / 10; return [arco([0, 0, .05], .92, X, Y, a - .22, a + .22), arco([0, 0, .05], .8, X, Y, a - .19, a + .19), li([.38 * cos(a), .38 * sin(a), 0], [.7 * cos(a), .7 * sin(a), 0], 0, .16)]; }).flat()],
 };
 /** Tantas hojas como notas (hasta seis), en abanico y con la primera al frente. */
 export const formaNotas = n => { const k = Math.max(1, Math.min(6, n)); return { id: 'notas:' + k, piezas: () => Array.from({ length: k }, (_, i) => { const g = (i - (k - 1) / 2) * .2, z = .5 - i * .2;

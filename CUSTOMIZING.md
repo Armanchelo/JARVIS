@@ -1,6 +1,16 @@
+# Personalizar JARVIS
+
+## Portada
+
+| Qué quieres cambiar | Dónde |
+|---|---|
+| Áreas de la casa, muebles y aparatos | `public/home/house.js`, las listas del inicio |
+| Secciones y sus textos | `public/home/home.js` → `SECCIONES` |
+| Colores | `public/home/home.css`, primera regla (`:root`) |
+
 # Personalizar el cuarto
 
-Dónde se edita cada parte de la portada. Después de guardar cualquier archivo de `public/` basta con recargar la página. No hay que reiniciar nada.
+Es la portada anterior; está en `/cuarto/`. Aquí se explica dónde se edita cada parte. Después de guardar cualquier archivo de `public/` basta con recargar la página. No hay que reiniciar nada.
 
 ## Zonas (qué se puede tocar y a dónde lleva)
 
@@ -17,7 +27,7 @@ Cada overlay tiene cuatro partes, cada una en su propio archivo:
 | **Posición**: las 4 esquinas sobre la foto | `public/assets/jarvis.js` → `ESCENAS` → `superficies` (una por foto, `horizontal` y `vertical`) |
 | **Contenido**: qué datos muestra | `public/assets/jarvis.js` → la función `previa…` del objeto |
 | **Estilo**: colores, tamaños, tipografía, acomodo | `public/assets/jarvis.css` → sección `Vistas previas en perspectiva` |
-| **Estructura**: el contenedor | `public/index.html` → bloque `<div class="capas">` (casi nunca hace falta tocarlo) |
+| **Estructura**: el contenedor | `public/cuarto/index.html` → bloque `<div class="capas">` (casi nunca hace falta tocarlo) |
 
 Para encontrar cada cosa, busca su nombre con Ctrl+F.
 
@@ -39,7 +49,7 @@ Las pantallas comparten además `.capa-pantalla`, que les da el tamaño, un leve
 monitor: [[3153, 1379], [3692, 1479], [3675, 1938], [3146, 1738]],
 //         sup-izq       sup-der       inf-der       inf-izq
 ```
-Son píxeles de la foto original. Para sacar coordenadas exactas, abre `?medir`, deja la zona en "Nueva" y haz clic en las 4 esquinas de la pantalla **en ese orden**: superior izquierda, superior derecha, inferior derecha, inferior izquierda. Copia los números y escríbelos con el formato de arriba, como pares entre corchetes.
+Son píxeles de la foto original. Para sacar coordenadas exactas, abre `/cuarto/?medir`, deja la zona en "Nueva" y haz clic en las 4 esquinas de la pantalla **en ese orden**: superior izquierda, superior derecha, inferior derecha, inferior izquierda. Copia los números y escríbelos con el formato de arriba, como pares entre corchetes.
 
 **Qué iconos aparecen.**
 - `previaHerramientas()` junta las herramientas de `/shparro/tools.json` (usa `icon` y `shortName`) y de `public/projects.json` (usa `icono` y `nombre`).
@@ -92,7 +102,7 @@ La foto es de noche con la luz del escritorio prendida. Un velo de color (`<rect
 - Las horas de amanecer y atardecer vienen de `/api/info` (Open-Meteo, para la ciudad del pizarrón). Sin esos datos se usa la hora del dispositivo.
 - La lógica está en `faseDelDia()` de `jarvis.js`; los colores e intensidades, en `jarvis.css`, en las reglas `.escena[data-ambiente="…"] .ambiente`.
 - El velo usa la misma máscara que la luz: las pantallas no se oscurecen.
-- Para ver una fase sin esperar a que llegue: abre la portada con `?ambiente=dia`, `?ambiente=dorada` o `?ambiente=noche`.
+- Para ver una fase sin esperar a que llegue: abre `/cuarto/` con `?ambiente=dia`, `?ambiente=dorada` o `?ambiente=noche`.
 
 ## Paralaje
 

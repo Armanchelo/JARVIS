@@ -36,9 +36,21 @@ Los proyectos **no se copian dentro de JARVIS**: se quedan en su carpeta (cada u
 
 Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `systemctl --user reload jarvis-web`, y añadirlo a `public/projects.json`. SHParro no va en ese archivo: el monitor izquierdo lo lee de `/shparro/tools.json`.
 
-## La landing: el cuarto
+## La portada
 
-`public/index.html` es una foto del cuarto del dueño con objetos interactivos. Es una sola página (sin recargas); cada objeto abre una "vista" con zoom hacia él. La URL usa hash (`#/pizarron`, `#/servidor`, `#/herramientas`, `#/libros`, `#/platica`), así que el botón atrás funciona y se puede entrar directo a una vista.
+`public/index.html` + `public/home/`: a la izquierda, el círculo graduado de una estación total; al girarlo cambia la sección. Si la sección tiene partes, le sale un segundo círculo. Cada una tiene su objeto en puntos (WebGL). La URL es `#seccion/parte` (p. ej. `#casa/cuarto`); `#platica` abre la plática. Las direcciones viejas (`#/pizarron`) siguen sirviendo. Secciones: Hoy, Agenda, Notas, SHParro (lee `/shparro/tools.json`), Servidor, Libros y Casa.
+
+- **Agregar una sección o parte:** una entrada en `SECCIONES` (`home.js`): `usa` (rutas de la API), `hoja()` (lo que se lee), `forma` (nombre en `FORMAS`, `cloud.js`) y, si tiene partes, `sub()`.
+- **Agregar, cambiar y borrar** pasa siempre por `editar()` (`editor.js`); los campos de cada cosa están en `EDITA`.
+- **Casa:** áreas, muebles y aparatos son listas al inicio de `house.js`. El plano es de ejemplo hasta tener el real.
+- **Plática:** es la del panel (`panel/chat.js`) con otros textos. Vive en la página; al cerrarla con «Nueva plática» o salir queda el resumen.
+- **Gráficas** (`gauges.js`): una sola serie por gráfica, siempre cian `#4dbdff` sobre `#050a10`. Dos medidas van en dos gráficas, porque ningún par de colores pasó la prueba de daltonismo. Ámbar `#ffbe5c` se reserva para 80 % o más, vencido, detenido y luz encendida.
+- **Tamaños:** se revisa en 1920×955, 1280×720 y 390×844. En el teléfono (`body.movil`) los círculos salen desde abajo.
+- El objeto y el fondo se dibujan sin parar; con «reducir movimiento» casi se detienen. Sin WebGL todo lo demás funciona.
+
+## El cuarto (`/cuarto/`)
+
+Fue la primera portada y se conserva. `public/cuarto/index.html` es una foto del cuarto del dueño con objetos interactivos. Es una sola página (sin recargas); cada objeto abre una "vista" con zoom hacia él. La URL usa hash (`#/pizarron`, `#/servidor`, `#/herramientas`, `#/libros`, `#/platica`), así que el botón atrás funciona y se puede entrar directo a una vista.
 
 | Objeto en la foto | Vista | Qué muestra |
 |---|---|---|
@@ -51,7 +63,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 
 **Detalles de implementación:**
 - Hay **dos fotos**, una por orientación: `assets/room-h-4k.webp` (horizontal, original 5504×3072) y `assets/room-v-4k.webp` (vertical, original 3600×6400), más una versión diminuta desenfocada de cada una para el fondo. La página elige la foto según `innerWidth / innerHeight`.
-- **Las zonas interactivas se definen en `public/zones.js`** (lo edita el dueño): `id`, `nombre`, `destino` (`#/vista`, `'luz'` o cualquier URL; con URL hace zoom y navega, `nuevaPestana` opcional) y límites `horizontal`/`vertical` en píxeles de la foto original. Una zona sin límites para una foto no aparece en ella. `jarvis.js` genera los `<a class="zona">` dentro de `svg#zonas`. Abrir la portada con **`?medir`** carga `assets/measure.js`, un editor de límites: se elige una zona existente (o "Nueva"), se arrastran/agregan/borran puntos con zoom (rueda o pellizco) y "Copiar" da la línea `horizontal: '...'` / `vertical: '...'` para pegar en `zones.js`. Las instrucciones para el dueño están en el encabezado de `zones.js`; si cambias el editor, actualízalas.
+- **Las zonas interactivas se definen en `public/zones.js`** (lo edita el dueño): `id`, `nombre`, `destino` (`#/vista`, `'luz'` o cualquier URL; con URL hace zoom y navega, `nuevaPestana` opcional) y límites `horizontal`/`vertical` en píxeles de la foto original. Una zona sin límites para una foto no aparece en ella. `jarvis.js` genera los `<a class="zona">` dentro de `svg#zonas`. Abrir `/cuarto/` con **`?medir`** carga `assets/measure.js`, un editor de límites: se elige una zona existente (o "Nueva"), se arrastran/agregan/borran puntos con zoom (rueda o pellizco) y "Copiar" da la línea `horizontal: '...'` / `vertical: '...'` para pegar en `zones.js`. Las instrucciones para el dueño están en el encabezado de `zones.js`; si cambias el editor, actualízalas.
 - El resto de la geometría vive en `ESCENAS` (en `jarvis.js`), **en píxeles de la foto original**: `superficies` (las 4 esquinas, en orden sup-izq, sup-der, inf-der, inf-izq, del pizarrón, la pantalla de la laptop y el monitor derecho) y `luz` (tira LED, área iluminada y `pantallas` que la sombra no debe oscurecer). Si se cambia una foto, hay que volver a medir todo eso y las zonas; se midió con recortes de la foto con cuadrícula de coordenadas.
 - La escena tiene tres capas con el mismo encuadre: `svg#foto` (foto y luz), `.capas` (vistas previas en HTML) y `svg#zonas` (polígonos con brillo). `maquetar()` calcula un `viewBox` que llena la pantalla (cover) sin recortar ninguna zona.
 - **Vistas previas en perspectiva:** cada `.capa` tiene un tamaño de diseño fijo (pizarrón 600×900, pantallas 1600×900) y `matrizPerspectiva()` le aplica una homografía (`matrix3d`) para que sus esquinas caigan exactamente sobre la superficie de la foto. El pizarrón usa `mix-blend-mode: multiply` para parecer tinta; el monitor derecho continúa el wallpaper del izquierdo con los iconos de las herramientas.
@@ -104,11 +116,12 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `CUSTOMIZING.md` | Guía para el dueño: dónde editar zonas y overlays (esquinas, contenido y estilos de cada uno). Actualízala si cambian esos nombres. |
 | `DEVELOPMENT.md` | Cómo preparar otra computadora para programar y cómo actualizar el servidor con `git pull`. |
 | `public/` | Raíz web. Lo que se pone aquí se sirve tal cual. |
-| `public/index.html` | La landing del cuarto (foto, capas en perspectiva y zonas) y las cuatro vistas. |
+| `public/index.html`, `public/home/` | La portada: `home.js` (secciones, círculos, plática), `cloud.js` (objetos y fondo), `house.js` (maqueta), `gauges.js`, `editor.js`, `memory.js`, `mexico.js` (contorno de Natural Earth, dominio público). |
+| `public/cuarto/index.html` | La portada anterior (foto, capas en perspectiva y zonas) y sus vistas. |
 | `public/zones.js` | Zonas clicables del cuarto y a dónde llevan. |
-| `public/assets/jarvis.css`, `jarvis.js`, `measure.js` | Estilos y lógica de la landing; herramienta `?medir`. |
-| `public/assets/common.js` | Lo que comparten la portada y el panel: `h`, `api`, y los textos de fecha, clima, sismos y memoria. |
-| `public/assets/chat.js` | La plática que comparten la portada y el panel: preguntar, resumir, fuentes, ubicación y botones de acciones. |
+| `public/assets/jarvis.css`, `jarvis.js`, `measure.js` | Estilos y lógica del cuarto; herramienta `?medir`. |
+| `public/assets/common.js` | Lo que comparten la portada, el cuarto y el panel: `h`, `api`, y los textos de fecha, clima, sismos y memoria. |
+| `public/assets/chat.js` | La plática que comparten la portada, el cuarto y el panel: preguntar, resumir, fuentes, ubicación y botones de acciones. |
 | `android/` | App de la tablet de pared: abre `/panel/` como pantalla de inicio. Se compila con `build.py` (sin Gradle; su encabezado dice cómo). `boot/` es la animación de inicio. La llave de firma va fuera de git. |
 | `public/panel/` | Panel de pared (`/panel/`), pensado para una tablet de 1280×800: rueda de herramientas con datos de JARVIS. `logic.js` son las cuentas sin pantalla; prueba: `node tests/panel.mjs`. `?fps` muestra los cuadros por segundo. Plan: `docs/plan-panel.md`. |
 | `public/assets/markdown.js` | Markdown mínimo y seguro (sin `innerHTML`) para la plática. Prueba: `node tests/markdown.mjs`. |
@@ -132,7 +145,7 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 
 ## Tareas comunes
 
-**Agregar una herramienta estática:** crear `public/tools/<nombre>/index.html` y añadir su entrada a `public/projects.json` (aparece en el monitor derecho). No hace falta reiniciar nada.
+**Agregar una herramienta estática:** crear `public/tools/<nombre>/index.html` y añadir su entrada a `public/projects.json` (aparece en el cuarto, vista `#/herramientas`; la portada nueva solo muestra las de SHParro). No hace falta reiniciar nada.
 
 **Agregar un endpoint:** editar `api/app.py` (ruta bajo `/api/...`, reutilizar el `client` de httpx compartido), y luego `systemctl --user restart jarvis-api`. Si hace falta una librería nueva: añadirla a `api/requirements.txt` y `.venv/bin/pip install -r api/requirements.txt`.
 

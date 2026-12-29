@@ -29,7 +29,7 @@
 //                límites para una foto, en esa foto no aparece.
 //
 //  ¿Cómo saco o corrijo los puntos?  Abre la página con  ?medir  al final:
-//      https://jarvis.taile903b4.ts.net/?medir
+//      https://jarvis.taile903b4.ts.net/cuarto/?medir
 //  (desde la laptop es más preciso). Aparece un panel abajo a la izquierda.
 //
 //    1. En "Zona" elige la zona a corregir (ej. pizarron) y aparecen sus
