@@ -166,7 +166,7 @@ const SECTORES = [
 // ---------------------------------------------------------------- Ajustes de este equipo
 const ROTAR = [[0, 'No'], [10, 'Cada 10 s'], [20, 'Cada 20 s'], [60, 'Cada minuto']];
 const DESCANSO = [[60, 'Tras 1 min'], [300, 'Tras 5 min'], [900, 'Tras 15 min'], [0, 'Nunca']];
-const DE_FABRICA = { orden: SECTORES.map(s => s.id), fuera: ['notas'], rotar: 20, descanso: 300 };  // notas: a la vista de quien pase
+const DE_FABRICA = { orden: SECTORES.map(s => s.id), fuera: ['notas', 'platica'], rotar: 20, descanso: 300 };  // notas: a la vista de quien pase; plática: hasta que tenga voz
 let guardado;
 try { guardado = JSON.parse(localStorage.getItem('panel')); } catch { /* sin almacenamiento o dañado: los de fábrica */ }
 const ajustes = revisarAjustes(guardado, DE_FABRICA, ROTAR.map(o => o[0]), DESCANSO.map(o => o[0]));
@@ -182,7 +182,7 @@ const diez = d => Array.from({ length: 10 }, (_, i) => `<g transform="rotate(${i
 $('#segmentos').innerHTML = diez(cuna(128, 161, 10, 13.5));
 $('#nucleos').innerHTML = diez(cuna(133, 156, 7, 10));
 
-let angulo = 0, actual = -1, anima = 0, descifra = 0;
+let angulo = 0, actual = -1, giro = null, descifra = 0;
 const rueda = $('#rueda'), calma = matchMedia('(prefers-reduced-motion: reduce)');
 const botones = SECTORES.map((s, i) => {
   const b = Object.assign(document.createElement('button'), { className: 'sector', innerHTML: icono(s.icono) + s.nombre });
@@ -190,12 +190,13 @@ const botones = SECTORES.map((s, i) => {
   return rueda.appendChild(b);
 });
 function armar() {                                                             // rehace la rueda según los ajustes
+  detener();
   const antes = actual >= 0 && enRueda[actual];
   enRueda = ajustes.orden.filter(id => !ajustes.fuera.includes(id)).map(id => SECTORES.find(s => s.id === id));
   N = enRueda.length; PASO = 360 / N;
   SECTORES.forEach((s, i) => { botones[i].hidden = !enRueda.includes(s); });
   enRueda.forEach(s => rueda.appendChild(botones[SECTORES.indexOf(s)]));       // el tabulador sigue el orden elegido
-  angulo = -Math.max(0, enRueda.indexOf(antes)) * PASO; actual = -1; colocar();
+  angulo = -Math.max(0, enRueda.indexOf(antes)) * PASO; actual = -1; colocar(); elegir();
 }
 const boton = i => botones[SECTORES.indexOf(enRueda[i])];
 
@@ -205,9 +206,9 @@ function colocar() {
     b.style.transform = `translate(${(RADIO * Math.cos(r)).toFixed(1)}px,${(RADIO * Math.sin(r)).toFixed(1)}px)`;
   });
   $('#corona').style.transform = `rotate(${(-1.6 * angulo).toFixed(2)}deg)`;
-  const i = sectorEn(angulo, N);
-  if (i !== actual) { actual = i; botones.forEach(b => b.setAttribute('aria-current', b === boton(i))); pintar(); }
 }
+const marcar = i => botones.forEach(b => b.setAttribute('aria-current', b === boton(i)));
+function elegir(i = sectorEn(angulo, N)) { marcar(i); if (i !== actual) { actual = i; pintar(); } }
 
 function pintar() {                                                            // al llegar a un sector
   $('#contenido').className = 'entra';
@@ -254,36 +255,46 @@ function descifrar(textos) {                                                   /
   })();
 }
 
-function girarA(i) { ir(hacia(i, angulo, N)); }
+function girarA(i) { detener(); ir(hacia(i, angulo, N)); }
+// El giro lo anima el navegador aparte (Web Animations): cuadro por cuadro desde aquí, la tablet bajaba a 5 cuadros/s.
+const frena = x => 1 - (1 - x) ** 3;                                           // la misma curva que cubic-bezier(.33,1,.68,1)
+function detener() {                                                           // se queda donde va
+  if (!giro) return;
+  const { desde, meta, inicio, dura, anims, relojes } = giro;
+  giro = null; relojes.forEach(clearTimeout);
+  angulo = desde + (meta - desde) * frena(Math.min(1, (performance.now() - inicio) / dura));
+  colocar(); anims.forEach(a => a.cancel());
+}
 function ir(meta) {
-  cancelAnimationFrame(anima);
-  const desde = angulo, inicio = performance.now(), dura = calma.matches ? 0 : 250 + Math.min(450, Math.abs(meta - desde) * 2);
-  (function paso() {
-    const x = dura ? Math.min(1, (performance.now() - inicio) / dura) : 1;
-    angulo = desde + (meta - desde) * (1 - (1 - x) ** 3);
-    colocar();
-    if (x < 1) anima = requestAnimationFrame(paso);
-    else history.replaceState(null, '', '#' + enRueda[actual].id);
-  })();
+  detener();
+  const desde = angulo, largo = Math.abs(meta - desde), dura = calma.matches || largo < .1 ? 0 : 250 + Math.min(450, largo * 2);
+  const llegar = () => { giro = null; history.replaceState(null, '', '#' + enRueda[actual].id); };
+  angulo = meta; colocar();
+  if (!dura) { elegir(); return llegar(); }
+  const anima = (e, t) => e.animate([{ transform: t(desde) }, { transform: t(meta) }], { duration: dura, easing: 'cubic-bezier(.33,1,.68,1)' });
+  const anims = enRueda.map((_, i) => anima(boton(i), a => `rotate(${i * PASO + a}deg) translate(${RADIO}px) rotate(${-i * PASO - a}deg)`));
+  anims.push(anima($('#corona'), a => `rotate(${-1.6 * a}deg)`));
+  const cruce = largo > PASO / 2 ? dura * (1 - Math.cbrt(PASO / 2 / largo)) : 0;  // al entrar al sector final; los de paso no se dibujan
+  giro = { desde, meta, inicio: performance.now(), dura, anims, relojes: [setTimeout(elegir, cruce, sectorEn(meta, N)), setTimeout(llegar, dura)] };
 }
 
 // Arrastre con inercia. Un toque corto elige el sector tocado.
 let dedo = null;
-const direccion = e => {
-  const r = rueda.getBoundingClientRect();
+const direccion = (e, r) => {
   return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI;
 };
 rueda.onpointerdown = e => {
   if (dedo || document.body.classList.contains('reposo')) return;
-  cancelAnimationFrame(anima);
+  detener();
   rueda.setPointerCapture(e.pointerId);
-  dedo = { id: e.pointerId, a: direccion(e), t: e.timeStamp, vel: 0, x: e.clientX, y: e.clientY, movio: false, toco: enRueda.findIndex((_, i) => boton(i) === e.target.closest('.sector')) };
+  const caja = rueda.getBoundingClientRect();
+  dedo = { id: e.pointerId, caja, a: direccion(e, caja), t: e.timeStamp, vel: 0, x: e.clientX, y: e.clientY, movio: false, toco: enRueda.findIndex((_, i) => boton(i) === e.target.closest('.sector')) };
 };
 rueda.onpointermove = e => {
   if (!dedo || e.pointerId !== dedo.id) return;
   if (!dedo.movio && Math.hypot(e.clientX - dedo.x, e.clientY - dedo.y) < 10) return;
-  const a = direccion(e), d = vuelta(a - dedo.a), dt = Math.max(1, e.timeStamp - dedo.t);
-  if (dedo.movio) { angulo += d; dedo.vel = .7 * d / dt + .3 * dedo.vel; colocar(); }
+  const a = direccion(e, dedo.caja), d = vuelta(a - dedo.a), dt = Math.max(1, e.timeStamp - dedo.t);
+  if (dedo.movio) { angulo += d; dedo.vel = .7 * d / dt + .3 * dedo.vel; colocar(); marcar(sectorEn(angulo, N)); }
   Object.assign(dedo, { a, t: e.timeStamp, movio: true });
 };
 rueda.onpointerup = rueda.onpointercancel = e => {
@@ -346,7 +357,7 @@ addEventListener('keydown', e => {
 function personalizar(si) {
   $('#personalizar').hidden = !si;
   for (const e of $('#lienzo').children) if (e.id !== 'personalizar') e.inert = si;
-  if (si) { cancelAnimationFrame(anima); listar(); $('#cerrar').focus(); } else { armar(); $('#ajustar').focus(); }
+  if (si) { detener(); listar(); $('#cerrar').focus(); } else { armar(); $('#ajustar').focus(); }
   programar();
 }
 $('#ajustar').onclick = () => personalizar(true);
@@ -403,7 +414,7 @@ escalar();
 
 platica.pintar(); armar();
 const inicial = enRueda.findIndex(s => '#' + s.id === location.hash);
-if (inicial > 0) { angulo = -inicial * PASO; colocar(); }
+if (inicial > 0) { angulo = -inicial * PASO; colocar(); elegir(); }
 reloj(); setInterval(reloj, 1000);
 programar();
 if (location.hash === '#reposo') reposo(true);
