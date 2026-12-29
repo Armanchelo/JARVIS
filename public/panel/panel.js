@@ -331,6 +331,7 @@ function despertar(e) {
   programar();
 }
 addEventListener('pointerdown', despertar, true);
+$('#panel').addEventListener('pointerdown', () => girarA(actual));                // si apenas empezaba a girar sola, se queda en lo que se tocó
 addEventListener('click', e => { if (desperto) { desperto = false; e.preventDefault(); e.stopPropagation(); } }, true);
 addEventListener('keydown', despertar, true);
 addEventListener('input', programar, true);
