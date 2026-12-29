@@ -99,6 +99,12 @@ function arcoSol(sale, mete) {                                                 /
     <g fill="#e2f4ff" font-size="26" font-weight="600" text-anchor="middle"><text x="76" y="170">${hm(sale)}</text><text x="356" y="170">${hm(mete)}</text></g></svg>` });
 }
 
+const APPS = [
+  ['navegador', 'Navegador', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/>'],
+  ['ajustes', 'Ajustes de la tablet', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>'],
+  ['tailscale', 'Tailscale', '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4"/>'],
+  ['otras', 'Otras apps', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
+];
 // Un sector: de qué fuentes vive, qué va en el centro ([grande, chico]) y qué lleva el panel.
 const SECTORES = [
   { id: 'casa', nombre: 'Casa', fuentes: ['luz'], icono: '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>',
@@ -161,6 +167,9 @@ const SECTORES = [
   { id: 'notas', nombre: 'Notas', fuentes: ['notas'], icono: '<path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6"/>',
     centro() { const n = dato('notas').length; return [n, n === 1 ? 'nota' : 'notas']; },
     panel: () => dato('notas').length ? dato('notas').map(n => h('div', { class: 'renglon nota-texto' }, n.texto)) : [nota('Sin notas.')] },
+  ...(window.tablet ? [{ id: 'apps', nombre: 'Apps', fuentes: [], icono: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',  // solo en la app de la tablet (android/Panel.java)
+    centro: () => [APPS.length, 'para abrir'],
+    panel: () => APPS.map(([cual, nombre, trazos]) => h('button', { class: 'fila marco', onclick() { window.tablet.abrir(cual); }, innerHTML: icono(trazos) + nombre })) }] : []),
 ];
 
 // ---------------------------------------------------------------- Ajustes de este equipo
@@ -309,7 +318,7 @@ rueda.addEventListener('wheel', e => { e.preventDefault(); if (!document.body.cl
 let ultima = 0;
 
 // Sin uso: rota entre herramientas y, más tarde, reposa. La barra de abajo muestra cuánto falta para rotar.
-let espera, turno;
+let espera, turno, tocado = 0;
 const abierto = () => !$('#personalizar').hidden, quieta = () => document.body.classList.contains('reposo');
 const platicando = () => enRueda[actual].id === 'platica' && platica.enUso();     // mientras se platica no rota
 function programarTurno() {
@@ -337,7 +346,7 @@ function reposo(si) {
 }
 let desperto = false;                                                          // el toque que despierta no aprieta lo que había debajo
 function despertar(e) {
-  desperto = quieta();
+  desperto = quieta(); tocado = performance.now();
   if (desperto) { e.preventDefault(); e.stopPropagation(); reposo(false); }
   programar();
 }
@@ -411,6 +420,29 @@ function escalar() {
 addEventListener('resize', escalar); for (const e of ['focusin', 'focusout']) addEventListener(e, () => setTimeout(() => { escalar(); programarTurno(); }));
 visualViewport.addEventListener('resize', escalar); visualViewport.addEventListener('scroll', escalar);
 escalar();
+
+// La tablet deja el panel abierto por días: si cambió en el servidor, se recarga cuando nadie lo usa.
+const versiones = {};                                                          // la primera ETag vista de cada archivo
+let vista;
+const libre = () => quieta() || !dedo && !abierto() && !platicando() && !enviando.size && performance.now() - tocado > 60e3;
+async function revisarVersion() {
+  const rutas = [location.pathname, ...performance.getEntriesByType('resource').map(r => new URL(r.name)).filter(u => u.origin === location.origin && !u.pathname.startsWith('/api/')).map(u => u.pathname)];
+  let ahora;
+  try {
+    ahora = await Promise.all([...new Set(rutas)].map(async ruta => {
+      const r = await fetch(ruta, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(20e3) });
+      if (!r.ok) throw Error(r.status);
+      return [ruta, r.headers.get('ETag')];
+    }));
+  } catch { return; }
+  const cambios = ahora.filter(([ruta, etag]) => etag !== (versiones[ruta] ??= etag)).join();
+  if (cambios && cambios === vista && libre()) {                                 // igual en dos revisiones: la actualización ya terminó
+    history.replaceState(null, '', '#' + (quieta() ? 'reposo' : enRueda[actual].id));
+    location.reload();
+  }
+  vista = cambios;
+}
+revisarVersion(); setInterval(revisarVersion, 120e3);
 
 platica.pintar(); armar();
 const inicial = enRueda.findIndex(s => '#' + s.id === location.hash);

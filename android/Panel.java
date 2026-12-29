@@ -23,7 +23,7 @@ public class Panel extends Activity {
   private WebView web;
   private View menu;
   private TextView titulo, detalle;
-  private boolean fallo;   // onPageFinished también llega después de un error
+  private boolean fallo, cargando;   // onPageFinished también llega tras un error, o si el panel se recarga solo
 
   @Override protected void onCreate(Bundle estado) {
     super.onCreate(estado);
@@ -49,6 +49,9 @@ public class Panel extends Activity {
     s.setTextZoom(100);
     s.setAllowFileAccess(false);
     s.setAllowContentAccess(false);
+    web.addJavascriptInterface(new Object() {   // solo nombres fijos: la página no puede pedir otra cosa
+      @JavascriptInterface public void abrir(String cual) { runOnUiThread(() -> Panel.this.abrir(cual)); }
+    }, "tablet");
     web.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !esJarvis(r.getUrl()); }
       @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
@@ -62,7 +65,8 @@ public class Panel extends Activity {
         falla("Certificado no válido. Revise la fecha y la hora de la tablet.");
       }
       @Override public void onPageFinished(WebView v, String url) {
-        if (fallo) return;
+        if (!cargando) return;
+        cargando = false;
         reloj.removeCallbacks(tarda);
         verPanel();
       }
@@ -76,6 +80,7 @@ public class Panel extends Activity {
 
   private void cargar() {
     fallo = false;
+    cargando = true;
     reloj.removeCallbacksAndMessages(null);
     reloj.postDelayed(tarda, 2 * REINTENTO);
     web.loadUrl(inicio.toString());
@@ -83,6 +88,7 @@ public class Panel extends Activity {
 
   private void falla(String motivo) {
     fallo = true;
+    cargando = false;
     web.stopLoading();
     verMenu("Sin conexión con JARVIS", motivo + "\nReintento cada " + REINTENTO / 1000 + " segundos.");
     reloj.removeCallbacksAndMessages(null);
@@ -111,12 +117,11 @@ public class Panel extends Activity {
     LinearLayout fila = new LinearLayout(this);
     fila.setGravity(Gravity.CENTER);
     fila.addView(boton("Panel", this::cargar));
-    fila.addView(boton("Ajustes", () -> abrir(new Intent(Settings.ACTION_SETTINGS))));
-    fila.addView(boton("Wi-Fi", () -> abrir(new Intent(Settings.ACTION_WIFI_SETTINGS))));
-    fila.addView(boton("Tailscale", () -> abrir(getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn"))));
-    fila.addView(boton("Navegador", () -> abrir(getPackageManager().getLaunchIntentForPackage("org.lineageos.jelly"))));
-    fila.addView(boton("Otras apps", () -> abrir(new Intent().setComponent(
-        new ComponentName("com.cyanogenmod.trebuchet", "com.android.launcher3.Launcher")))));
+    fila.addView(boton("Ajustes", () -> abrir("ajustes")));
+    fila.addView(boton("Wi-Fi", () -> abrir("wifi")));
+    fila.addView(boton("Tailscale", () -> abrir("tailscale")));
+    fila.addView(boton("Navegador", () -> abrir("navegador")));
+    fila.addView(boton("Otras apps", () -> abrir("otras")));
     col.addView(fila);
     return col;
   }
@@ -140,7 +145,19 @@ public class Panel extends Activity {
     return b;
   }
 
-  private void abrir(Intent i) {
+  private Intent intento(String cual) {
+    switch (cual) {
+      case "ajustes": return new Intent(Settings.ACTION_SETTINGS);
+      case "wifi": return new Intent(Settings.ACTION_WIFI_SETTINGS);
+      case "tailscale": return getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn");
+      case "navegador": return getPackageManager().getLaunchIntentForPackage("org.lineageos.jelly");
+      case "otras": return new Intent().setComponent(new ComponentName("com.cyanogenmod.trebuchet", "com.android.launcher3.Launcher"));
+      default: return null;
+    }
+  }
+
+  private void abrir(String cual) {
+    Intent i = intento(cual);
     try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
     catch (RuntimeException e) { Toast.makeText(this, "Esa app no está instalada", Toast.LENGTH_LONG).show(); }
   }

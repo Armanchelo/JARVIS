@@ -109,7 +109,7 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `public/assets/jarvis.css`, `jarvis.js`, `measure.js` | Estilos y lógica de la landing; herramienta `?medir`. |
 | `public/assets/common.js` | Lo que comparten la portada y el panel: `h`, `api`, y los textos de fecha, clima, sismos y memoria. |
 | `public/assets/chat.js` | La plática que comparten la portada y el panel: preguntar, resumir, fuentes, ubicación y botones de acciones. |
-| `android/` | App de la tablet de pared: abre `/panel/` como pantalla de inicio. Se compila con `build.py` (sin Gradle; su encabezado dice cómo). La llave de firma va fuera de git. |
+| `android/` | App de la tablet de pared: abre `/panel/` como pantalla de inicio. Se compila con `build.py` (sin Gradle; su encabezado dice cómo). `boot/` es la animación de inicio. La llave de firma va fuera de git. |
 | `public/panel/` | Panel de pared (`/panel/`), pensado para una tablet de 1280×800: rueda de herramientas con datos de JARVIS. `logic.js` son las cuentas sin pantalla; prueba: `node tests/panel.mjs`. `?fps` muestra los cuadros por segundo. Plan: `docs/plan-panel.md`. |
 | `public/assets/markdown.js` | Markdown mínimo y seguro (sin `innerHTML`) para la plática. Prueba: `node tests/markdown.mjs`. |
 | `public/assets/search-request.js` | Detecta «busca en internet…» en el mensaje; equivale a tocar el globo. Prueba: `node tests/search-request.mjs`. |

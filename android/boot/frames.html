@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<!-- Animación de inicio: todos los cuadros en una cuadrícula. boot/build.py la fotografía y la recorta. -->
+<link rel="stylesheet" href="../../public/assets/fonts/fonts.css">
+<style>
+  body { margin: 0; background: #000; width: 4480px; display: flex; flex-wrap: wrap; }
+  svg { width: 560px; height: 560px; display: block; }
+  text { font: 700 50px 'Atkinson Hyperlegible Next'; letter-spacing: 6px; fill: #e2f4ff; }
+</style>
+<script>
+// 24 cuadros de entrada y 36 que se repiten; los giros del ciclo terminan donde empiezan.
+const ENTRADA = 24, CICLO = 36, p = (r, g) => `${r * Math.cos(g * Math.PI / 180)} ${r * Math.sin(g * Math.PI / 180)}`;
+const cuna = (r1, r2, g1, g2) => `M${p(r1, -g1)}L${p(r2, -g2)}A${r2} ${r2} 0 0 1 ${p(r2, g2)}L${p(r1, g1)}A${r1} ${r1} 0 0 0 ${p(r1, -g1)}Z`;
+const frena = x => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
+function cuadro(i) {
+  const e = i < ENTRADA ? i / (ENTRADA - 1) : 1, t = i < ENTRADA ? 0 : (i - ENTRADA) / CICLO;
+  const va = (a, b) => frena((e - a) / (b - a)), anillo = va(0, .5), arcos = va(.5, 1), letras = Math.round(6 * Math.min(1, Math.max(0, (e - .55) / .4)));
+  const gajos = Array.from({ length: 10 }, (_, k) => {
+    const ve = Math.min(1, Math.max(0, (e - .25 - k * .04) / .15)), luz = .45 + .55 * (.5 + .5 * Math.cos(2 * Math.PI * (t - k / 10))) ** 3;
+    return `<g transform="rotate(${k * 36 - 90})" opacity="${ve}"><path d="${cuna(128, 161, 10, 13.5)}" fill="#0d5f9c" stroke="#38b6ff" stroke-width="2"/><path d="${cuna(133, 156, 7, 10)}" fill="#bfe8ff" opacity="${luz}"/></g>`;
+  }).join('');
+  const aro = (r, color, ancho, parte) => `<circle r="${r}" stroke="${color}" stroke-width="${ancho}" pathLength="100" stroke-dasharray="${100 * parte} 100" transform="rotate(-90)"/>`;
+  return `<svg viewBox="-320 -320 640 640" fill="none">${aro(120, '#bfe8ff', 3, anillo)}${aro(169, '#38b6ff', 3, anillo)}${gajos}
+    <g transform="rotate(${-60 * t - 40 * (1 - arcos)})" opacity="${arcos}"><circle r="177" stroke="#38b6ff" stroke-opacity=".8" stroke-width="7" stroke-dasharray="3 9.36"/></g>
+    <g transform="rotate(${180 * t - 60 * (1 - arcos)})" opacity="${arcos}"><circle r="245" stroke="#14507a" stroke-width="2"/>
+      <circle r="300" stroke="#38b6ff" stroke-opacity=".55" stroke-width="2" pathLength="600" stroke-dasharray="85 15"/><circle r="297" stroke="#38b6ff" stroke-width="9" pathLength="200" stroke-dasharray="6 94"/></g>
+    <text text-anchor="middle" x="3" y="17">${'JARVIS'.slice(0, letras)}</text></svg>`;
+}
+document.write(Array.from({ length: ENTRADA + CICLO }, (_, i) => cuadro(i)).join(''));
+</script>
