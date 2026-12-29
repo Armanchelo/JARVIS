@@ -33,7 +33,7 @@ Página horizontal con la rueda de herramientas, pensada para una tablet fija en
 
 1. **Leer.** Terminada el 28 dic 2026: `/panel/` con los siete sectores de lectura; Plática y Apps llegan en sus fases. Lo que comparte con la portada pasó a `public/assets/common.js`.
 2. **Actuar.** Terminada el 28 dic 2026: luz, pendientes y recordatorios. Se ve al tocar, se confirma con la respuesta del servidor y, si falla, regresa y lo dice. Lo marcado sigue a la vista hasta cambiar de herramienta, para corregir un toque.
-3. **Plática.** Terminada el 28 dic 2026, probada con un modelo simulado. Comparte `public/assets/chat.js` con la portada. Mientras se platica, la rueda no rota. Se cierra al terminar o pasar a reposo (sin reposo, a los 5 min sin tocar) y queda solo el resumen. El uso y la memoria se ven en la portada.
+3. **Plática.** Terminada el 28 dic 2026 y aprobada el 29, probada con un modelo simulado. Oculta de fábrica hasta que tenga voz: escribir en la tablet es muy lento y el teclado tapa el cuadro. Comparte `public/assets/chat.js` con la portada. Mientras se platica, la rueda no rota. Se cierra al terminar o pasar a reposo (sin reposo, a los 5 min sin tocar) y queda solo el resumen. El uso y la memoria se ven en la portada.
 4. **Tablet.** App mínima como pantalla de inicio, fluidez y pantalla de respaldo sin conexión. Espera la batería y el sistema nuevo.
 
 Un commit por fase, en una rama nueva. El dueño prueba cada fase antes de la siguiente.
