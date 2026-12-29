@@ -77,7 +77,7 @@ svg.icono { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: r
 .fila[aria-checked=true] { color: var(--medio); text-decoration: line-through; }
 .fila[aria-busy=true] > * { opacity: .5; }
 .luz { flex: 0 0 250px; flex-direction: column; justify-content: center; gap: 12px; font-size: 30px; }
-.luz > .icono { width: 96px; height: 96px; }
+.luz > .icono { width: 96px; height: 96px; color: inherit; }
 .luz[aria-pressed=true] { --tinta: var(--ambar); color: var(--ambar); }
 .luz[aria-pressed=true]::before { --tinta: #33250b; }
 .casilla { flex: none; width: 36px; height: 36px; border: 3px solid var(--cian); border-radius: 8px; }
