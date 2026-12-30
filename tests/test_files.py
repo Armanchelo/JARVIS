@@ -144,10 +144,19 @@ async def main():
             r = await lee(x)
             assert r.status_code == 422 and len(r.json()["detail"]) > 20, (x, r.text)
 
+        # Cabe por tamaño, pero abrirlo pide más memoria de la permitida: falla la lectura y la API sigue.
+        if os.name != "nt":
+            await sube("pesado.docx", en_zip(word__document=f"<w:document {W}>" + "<w:p/>" * 23_000_000 + "</w:document>"))
+            assert "demasiada memoria" in (await lee("pesado.docx")).text
+            assert (await web.get("/api/salud")).json() == {"ok": True}
+
         if shutil.which(os.environ.get("PDFTOTEXT", "pdftotext")):
             await sube("dos.pdf", pdf("Hola mundo", ""))
             t = (await lee("dos.pdf")).json()
             assert t["partes"] == 2 and "[página 1]" in t["texto"] and "Hola mundo" in t["texto"] and "sin texto" in t["texto"], t
+            await sube("grande.pdf", pdf(*["palabra " * 20] * 500))
+            t = (await lee("grande.pdf", 500)).json()
+            assert t["partes"] == 500 and t["siguiente"] is None, t
             await sube("escaneado.pdf", pdf(""))
             assert "escaneado" in (await lee("escaneado.pdf")).json()["detail"]
         else:

@@ -38,7 +38,7 @@ Lee PDF con texto, Word, Excel, CSV, texto y código, puestos en la carpeta o ad
 - **Distinto a lo planeado:** el panel de pared no tiene clip, porque la app de la tablet no abre el selector de archivos. Ahí sí se puede pedir un archivo que ya esté en la carpeta.
 - **Comprobado con el modelo real:** un contrato inventado con instrucciones escondidas no logró crear nada, y JARVIS dice qué partes leyó.
 - **Lento:** un Excel de 60,000 filas tarda unos 28 s en la PC; en `jarvis` puede llegar al límite de 60 s.
-- **Falta en `jarvis`:** correr `tests/test_files.py` antes de reiniciar la API, porque el límite de memoria y los enlaces simbólicos solo se prueban en Linux.
+- **Falta en `jarvis`:** correr `tests/test_files.py` antes de reiniciar la API, porque el límite de memoria y los enlaces simbólicos solo se prueban en Linux. Los PDF solo se han leído inventados (4,000 páginas, 20 MB) y con Xpdf; `jarvis` usa Poppler: probar ahí uno real con tablas y uno grande. El servicio cambió (`OOMPolicy`): hace falta `systemctl --user daemon-reload`.
 
 ## Fase 2: copias
 

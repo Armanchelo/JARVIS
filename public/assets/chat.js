@@ -74,7 +74,8 @@ export function crearAdjunto({ zona, avisar, cambio }) {
   zona.addEventListener('dragover', e => { if (conArchivos(e)) { e.preventDefault(); zona.classList.add('soltar'); } });
   zona.addEventListener('dragleave', e => { if (!zona.contains(e.relatedTarget)) zona.classList.remove('soltar'); });
   zona.addEventListener('drop', e => { zona.classList.remove('soltar'); if (conArchivos(e)) { e.preventDefault(); subir(e.dataTransfer.files[0]); } });
-  zona.addEventListener('paste', e => { const f = e.clipboardData?.files[0]; if (f) { e.preventDefault(); subir(f); } });
+  // Al copiar celdas de Excel vienen el texto y una imagen: ahí manda el texto.
+  zona.addEventListener('paste', e => { const f = e.clipboardData?.files[0]; if (f && !e.clipboardData.types.includes('text/plain')) { e.preventDefault(); subir(f); } });
   return { nodos: [ficha, elegir, boton], boton, poner, ruta: () => archivo?.ruta, subiendo: () => !!archivo && !archivo.ruta, hay: () => !!archivo };
 }
 

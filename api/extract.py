@@ -210,7 +210,8 @@ if __name__ == "__main__":
     try:
         import resource  # solo en Linux; pdftotext hereda el límite
         resource.setrlimit(resource.RLIMIT_AS, (MEMORIA, MEMORIA))
-    except ImportError:
+        Path("/proc/self/oom_score_adj").write_text("1000")  # si falta memoria, que caiga este y no la API
+    except (ImportError, OSError):
         pass
     try:
         salida = leer(Path(sys.argv[1]), int(sys.argv[2]))

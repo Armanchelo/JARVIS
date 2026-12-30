@@ -9,6 +9,8 @@ ExecStart=%h/Projects/JARVIS/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8
 Restart=on-failure
 RestartSec=3
 MemoryMax=300M
+# Si falta memoria, que caiga la lectura de un archivo (api/extract.py) y no toda la API.
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
