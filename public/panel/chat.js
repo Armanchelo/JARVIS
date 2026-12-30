@@ -10,8 +10,8 @@ const cortada = e => e instanceof TypeError || e.name === 'TimeoutError';
 
 const DEL_PANEL = { escribe: 'Escribe aquí', vacia: 'Escribe para empezar. Al terminar o pasar a reposo se cierra y solo queda un resumen breve.', revisa: 'revisa', terminar: 'Terminar' };
 
-/** pinta() rehace el centro; cambio() avisa que JARVIS pudo tocar datos; enReposo() si nadie mira. `varias`: el mensaje puede llevar varios renglones. */
-export function crearPlatica({ pinta, cambio, enReposo, textos = DEL_PANEL, varias = false }) {
+/** pinta() rehace el centro; cambio() avisa que JARVIS pudo tocar datos; enReposo() si nadie mira; llevar() si puede cambiar de sección sin que toquen el botón. `varias`: el mensaje puede llevar varios renglones. */
+export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, textos = DEL_PANEL, varias = false }) {
   let mensajes = [], id, resumidos = 0, esperando = '', manual = false;
 
   const lista = h('ul', { id: 'mensajes', 'aria-live': 'polite' });
@@ -78,6 +78,8 @@ export function crearPlatica({ pinta, cambio, enReposo, textos = DEL_PANEL, vari
       avisar(cortada(err) ? `Se cortó la conexión. Puede que sí se haya hecho: ${textos.revisa} antes de reenviar.` : `No hubo respuesta. ${err.message}`);
     }
     esperando = '';
+    const ida = mensajes.at(-1)?.acciones?.find(a => a.metodo === 'IR' && !a.usada);
+    if (ida && llevar()) { ida.usada = true; ejecutarAccion(ida); }
     if (enReposo()) cerrar(); else pintar();
   }
 

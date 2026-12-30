@@ -73,12 +73,16 @@ def _guia_shparro() -> dict[str, str]:
     return {titulo.strip(): cuerpo.strip() for titulo, _, cuerpo in secciones}
 
 
+def _herramientas_shparro() -> list[dict]:
+    try:
+        return json.loads(SHPARRO.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ErrorHerramienta("SHParro no está disponible en este equipo.")
+
+
 async def consultar(que: str) -> tuple:
     if que == "herramientas_shparro":
-        try:
-            lista = json.loads(SHPARRO.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raise ErrorHerramienta("SHParro no está disponible en este equipo.")
+        lista = _herramientas_shparro()
         guia = _guia_shparro()
         return [{"nombre": t["name"], "descripcion": t["description"], "enlace": f"/shparro/#tool={t['id']}",
                  "guia": guia.get(t["id"], "(sin guía)")} for t in lista], None
@@ -86,6 +90,33 @@ async def consultar(que: str) -> tuple:
         raise ErrorHerramienta(f"No existe la consulta «{que}».")
     datos = await _api("GET", CONSULTAS[que])
     return _limpiar(datos), None
+
+
+# Secciones de la portada y sus partes: los ids de SECCIONES (public/home/home.js) y AREAS (house.js).
+# Las de SHParro salen de su tools.json. tests/test_tools.py avisa si dejan de coincidir.
+SECCIONES = {
+    "hoy": ("Hoy", {"resumen": "Resumen", "cielo": "Cielo", "sismos": "Sismos", "dolar": "Dólar"}),
+    "agenda": ("Agenda", {"recordatorios": "Con fecha", "pendientes": "Sin fecha", "hechas": "Hechas"}),
+    "notas": ("Notas", {}),
+    "shparro": ("SHParro", {}),
+    "servidor": ("Servidor", {}),
+    "libros": ("Libros", {"leyendo": "Leyendo", "por-leer": "Por leer", "leido": "Leídos", "abandonado": "Abandonados"}),
+    "casa": ("Casa", {"toda": "Toda", "cuarto": "Cuarto", "comedor": "Comedor", "cocina": "Cocina", "bano": "Baño",
+                      "sala": "Sala"}),
+}
+
+
+async def abrir_seccion(seccion: str, parte: str | None = None) -> tuple:
+    if seccion not in SECCIONES:
+        raise ErrorHerramienta(f"No existe la sección «{seccion}».")
+    nombre, partes = SECCIONES[seccion]
+    if seccion == "shparro" and parte:
+        partes = {t["id"]: t["shortName"] for t in _herramientas_shparro()}
+    if parte and parte not in partes:
+        raise ErrorHerramienta(f"{nombre} no tiene «{parte}». Tiene: {', '.join(partes) or 'ninguna parte'}.")
+    donde = f"{nombre} › {partes[parte]}" if parte else nombre
+    return ({"ok": True, "resultado": f"La página lleva al usuario a {donde}"},
+            _accion(donde, "Abrir", "Abierta", "IR", f"/#{seccion}{f'/{parte}' if parte else ''}"))
 
 
 async def consultar_notas_campo(proyecto_id: str) -> tuple:
@@ -320,6 +351,11 @@ DEFINICIONES = [
          "proyectos_campo: proyectos de Notas de campo. herramientas_shparro: las herramientas web (ArMAPS, CEM, Replanteo, "
          "TRAN-ALL, UTM, Cielo GNSS…) con su enlace y su guía: qué hace cada una, qué no y dónde está cada opción.",
          {"que": {"type": "string", "enum": [*CONSULTAS, "herramientas_shparro"]}}),
+    _def("abrir_seccion", "Lleva al usuario a una sección de la portada de JARVIS y, si la dice, a una parte. Solo cuando pida "
+         "ir, abrir o que lo lleve («mándame a sismos»), no cuando solo pregunte por el dato. Partes: "
+         + "; ".join(f"{s}: {', '.join(p)}" for s, (_, p) in SECCIONES.items() if p)
+         + "; shparro: el id de la herramienta, el que va tras tool= en su enlace.",
+         {"seccion": {"type": "string", "enum": list(SECCIONES)}}, {"parte": _TEXTO}),
     _def("mi_ubicacion", "Coordenadas actuales del dispositivo del usuario: geográficas y UTM, con su precisión. Úsela "
          "cuando pregunte dónde está o por algo «cerca», «aquí» o «de donde estoy»; luego puede pasarlas a otras "
          "consultas.", {}),
@@ -363,7 +399,7 @@ DEFINICIONES = [
     _def("proponer_ubicacion", "Muestra un botón para cambiar la ciudad del clima.", {"ciudad": _TEXTO}),
 ]
 
-FUNCIONES = {f.__name__: f for f in (consultar, consultar_notas_campo, consultar_lugar, consultar_rgna,
+FUNCIONES = {f.__name__: f for f in (consultar, abrir_seccion, consultar_notas_campo, consultar_lugar, consultar_rgna,
                                      consultar_predio, cambiar_luz, cambiar_perilla, proponer_borrar, proponer_recuerdo,
                                      proponer_ubicacion)}
 

@@ -56,6 +56,7 @@ export function resumir(platica, mensajes) {
 /** Lo que hace el botón de una acción. Antes de deshacer o borrar comprueba que nadie la haya cambiado. */
 export async function ejecutarAccion(a) {
   if (a.metodo === 'UBICACION') return leerPosicion(20000);
+  if (a.metodo === 'IR') { location.href = a.ruta; return; }
   if (a.revisar) {
     const x = (await api('GET', a.revisar.ruta)).find(e => e.id === a.revisar.id);
     if (!x || Object.entries(a.revisar.valor).some(([k, v]) => x[k] !== v)) {

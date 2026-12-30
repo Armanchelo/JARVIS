@@ -322,7 +322,7 @@ $('#nube').addEventListener('webglcontextlost', () => { nube = null; });
 let platicando = false, propia = false;
 const platica = crearPlatica({
   pinta() { if (platicando) { document.body.classList.toggle('con-mensajes', platica.hay()); pintar(); } ajustarRenglones(); },
-  cambio: () => pedir(seccion()), enReposo: () => false, varias: true,
+  cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true,
   textos: { escribe: 'Pregúntele algo a JARVIS', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
 });
 function ajustarRenglones() { platica.inp.style.height = 'auto'; platica.inp.style.height = `${Math.min(platica.inp.scrollHeight, 180)}px`; }
@@ -354,9 +354,11 @@ vv?.addEventListener('resize', teclado); vv?.addEventListener('scroll', teclado)
 
 // Las direcciones de la portada anterior (#/pizarron) siguen sirviendo
 const ANTES = { pizarron: 'agenda', herramientas: 'shparro' }, lugar = () => { const [a, b] = location.hash.replace(/^#\/?/, '').split('/'); return [ANTES[a] ?? a, b]; };
-addEventListener('popstate', () => {
+addEventListener('popstate', async () => {
   const [a, b] = lugar(); if (a === 'platica') return verPlatica(true);
-  verPlatica(false); const i = SECCIONES.findIndex(s => s.id === a);
+  const i = SECCIONES.findIndex(s => s.id === a), a_donde = location.hash;
+  if (b && i >= 0 && !listo(SECCIONES[i])) { await pedir(SECCIONES[i]); if (location.hash !== a_donde) return; }   // sin sus datos no hay partes a las que girar
+  verPlatica(false);
   if (i >= 0 && i !== actual) girarA(mayor, i); else if (subs.length) girarA(sub, Math.max(0, subs.findIndex(s => s.id === b)));
 });
 

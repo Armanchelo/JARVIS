@@ -7,6 +7,7 @@ import asyncio
 import functools
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -272,6 +273,20 @@ async def memoria():
     antes = len(pedidos)
     await resumir(1000)
     assert len(pedidos) == antes and len(app.filas("SELECT * FROM resumenes")) == 1
+
+    # Ir a una sección: solo a las que existen, y las listas de la portada y del chat coinciden.
+    _, ida = await ejecutar("abrir_seccion", '{"seccion": "hoy", "parte": "sismos"}')
+    assert (ida["metodo"], ida["ruta"], ida["texto"]) == ("IR", "/#hoy/sismos", "Hoy › Sismos"), ida
+    assert (await ejecutar("abrir_seccion", '{"seccion": "notas"}'))[1]["ruta"] == "/#notas"
+    for malo in ('{"seccion": "sismos"}', '{"seccion": "hoy", "parte": "luna"}', '{"seccion": "notas", "parte": "x"}'):
+        r, accion = await ejecutar("abrir_seccion", malo)
+        assert "error" in r and accion is None, (malo, r)
+    casa = Path(__file__).resolve().parent.parent / "public" / "home"
+    portada = (casa / "home.js").read_text(encoding="utf-8").split("const SECCIONES = [")[1].split("const N = ")[0]
+    areas = (casa / "house.js").read_text(encoding="utf-8").split("AREAS = [")[1].split("];")[0]
+    ids = set(re.findall(r"\{ id: '([\w-]+)'", portada + areas)) | set(re.findall(r"\['([\w-]+)', '[A-Z]", portada))
+    chat_ids = set(tools.SECCIONES) | {p for _, partes in tools.SECCIONES.values() for p in partes}
+    assert ids == chat_ids, ids ^ chat_ids
 
     # Respaldo: uno por día, completo, y solo los últimos 7.
     carpeta = app.DB_PATH.parent / "respaldos"
