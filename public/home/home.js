@@ -57,12 +57,35 @@ const aparato = a => a.luz ? h('button', { class: 'fila', role: 'switch', 'aria-
 // ---------------------------------------------------------------- Secciones. `sub` abre el segundo círculo; `forma` es el objeto de la nube
 const hechos = n => vivos(n).filter(t => !t.hecho).length, clima = () => datos.info.clima;
 const abrir = (href, texto) => h('a', { class: 'abrir', href }, texto, h('span', { innerHTML: svg('<path d="M5 12h14M13 6l6 6-6 6"/>') }));
+const ir_a = (href, nombre, valor, detalle, clase = '') => h('a', { class: `fila ${clase}`, href }, h('span', {}, nombre, detalle && h('small', {}, detalle)), h('b', {}, valor ?? '›'));
+const caidos = () => Object.entries(datos.sistema.servicios).filter(([, v]) => !v).map(([n]) => n);
+/** La página principal: un poco de todo. Lo de `extra` puede faltar y lo demás se ve igual. */
+function hojaHoy() {
+  const c = clima(), { cambio, sismos } = datos.info, { sistema, luz, notas, libros } = datos, grados = n => `${Math.round(n)}°`;
+  const fechas = vivos('recordatorios').sort((a, b) => a.cuando.localeCompare(b.cuando)), sueltos = vivos('pendientes'), leyendo = libros?.filter(l => l.estado === 'leyendo') ?? [];
+  const caben = 6 - Math.min(3, fechas.length);                                // las dos listas suman seis: así cabe sin desplazarse
+  const cabeza = (nombre, titulo, href, faltan, agrega) => h('header', {}, h('h2', {}, titulo), faltan > 0 && h('a', { href }, `Ver ${faltan} más`), h('button', { class: 'mas', 'aria-label': agrega, title: agrega, innerHTML: svg('<path d="M12 5v14M5 12h14"/>'), onclick: () => EDITA[nombre]() }));
+  const m = sistema?.memoria, d = sistema?.disco, pct = (parte, total) => `${Math.round(100 * parte / total)} %`;
+  return [
+    h('div', { class: 'cifras cuatro' }, c && cifra(grados(c.actual.temperature_2m), CLIMA[c.actual.weather_code] ?? 'Clima'), c && cifra(`${grados(c.max)} / ${grados(c.min)}`, 'Máxima y mínima'), c && cifra(`${c.lluvia_prob ?? 0} %`, 'Lluvia'), cambio && cifra(cambio.usd_mxn.toFixed(2), 'Pesos por dólar')),
+    h('div', { class: 'columnas' },
+      h('section', {},
+        cabeza('recordatorios', 'Recordatorios', '#agenda', fechas.length - 3, 'Agregar recordatorio'), ...fechas.slice(0, 3).map(r => tarea('recordatorios', r)), !fechas.length && vacio('Sin recordatorios.'),
+        cabeza('pendientes', 'Pendientes', '#agenda/pendientes', sueltos.length - caben, 'Agregar pendiente'), ...sueltos.slice(0, caben).map(p => tarea('pendientes', p)), !sueltos.length && vacio('Sin pendientes.')),
+      h('section', {},
+        h('h2', {}, 'Afuera'),
+        c ? ir_a('#hoy/cielo', 'Sol', `${c.amanecer.slice(11, 16)} a ${c.atardecer.slice(11, 16)}`, `Viento de ${Math.round(c.actual.wind_speed_10m)} km/h. ${faseLuna(new Date())}.`) : vacio('No se pudo consultar el clima.'),
+        ...(sismos?.length ? sismos.slice(0, 1).map(q => ir_a('#hoy/sismos', lugarSismo(q.lugar), q.magnitud.toFixed(1), `Sismo ${haceTexto(q.hora)}`)) : [ir_a('#hoy/sismos', 'Sismos', sismos ? 'Ninguno' : 'Sin dato')]),
+        h('h2', {}, 'En casa'),
+        sistema ? ir_a('#servidor', 'Servidor', caidos().length ? 'Con fallas' : 'Bien', caidos().length ? `Detenido: ${caidos().join(', ')}` : `Memoria ${pct(m.total - m.disponible, m.total)}, disco ${pct(d.usado, d.total)}`, caidos().length ? 'vencido' : '') : ir_a('#servidor', 'Servidor', 'Sin dato'),
+        luz && aparato(enArea('cuarto').find(a => a.luz)),
+        leyendo.length > 0 && ir_a('#libros', leyendo[0].titulo, null, leyendo.length > 1 ? `Leyendo, y ${leyendo.length - 1} más` : 'Leyendo'),
+        notas?.length > 0 && ir_a('#notas', notas[0].texto.split('\n')[0] || 'Sin texto', null, plural(notas.length, 'nota', 'notas')))),
+  ];
+}
 const SECCIONES = [
-  { id: 'hoy', nombre: 'Hoy', usa: ['info', 'pendientes', 'recordatorios'], icono: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>', sub: () => [
-    { id: 'resumen', nombre: 'Resumen', titulo: 'Hoy', forma: 'hoy', resumen: () => hechos('pendientes') ? `${plural(hechos('pendientes'), 'pendiente', 'pendientes')} por hacer` : 'Todo al día',
-      hoja() { const c = clima(), { cambio } = datos.info, r = siguiente(datos.recordatorios, new Date());
-        return [h('div', { class: 'cifras' }, c && cifra(`${Math.round(c.actual.temperature_2m)}°`, CLIMA[c.actual.weather_code] ?? 'Clima'), cambio && cifra(cambio.usd_mxn.toFixed(2), 'Por dólar'), cifra(hechos('recordatorios'), 'Recordatorios')),
-          h('h2', {}, 'Lo que sigue'), r ? fila(r.texto, null, (r.vencido ? 'Venció: ' : '') + cuandoTexto(r.cuando), r.vencido ? 'vencido' : '') : vacio('Sin recordatorios próximos.'), ...vivos('pendientes').slice(0, 3).map(p => tarea('pendientes', p))]; } },
+  { id: 'hoy', nombre: 'Hoy', usa: ['info', 'pendientes', 'recordatorios'], extra: ['sistema', 'luz', 'notas', 'libros'], icono: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>', sub: () => [
+    { id: 'resumen', nombre: 'Resumen', titulo: 'Hoy', ancho: true, vistaDe: 'nada', resumen: () => [hechos('recordatorios') && plural(hechos('recordatorios'), 'recordatorio', 'recordatorios'), hechos('pendientes') && plural(hechos('pendientes'), 'pendiente', 'pendientes')].filter(Boolean).join(' y ') || 'Todo al día', hoja: hojaHoy },
     { id: 'cielo', nombre: 'Cielo', forma: 'cielo', resumen: () => clima() ? CLIMA[clima().actual.weather_code] ?? 'Clima' : 'No se pudo consultar el clima',
       hoja() { const c = clima(); return [c && h('div', { class: 'cifras' }, cifra(`${Math.round(c.actual.temperature_2m)}°`, 'Ahora'), cifra(`${Math.round(c.max)}°`, 'Máxima'), cifra(`${Math.round(c.min)}°`, 'Mínima')),
         c && fila('Lluvia', `${c.lluvia_prob ?? 0} %`), c && fila('Sol', `${c.amanecer.slice(11, 16)} a ${c.atardecer.slice(11, 16)}`), fila('Luna', faseLuna(new Date())), h('button', { class: 'fila', onclick: cambiarCiudad }, h('span', {}, 'Ciudad'), h('b', {}, `${c?.lugar ?? ''} ›`))]; } },
@@ -76,12 +99,12 @@ const SECCIONES = [
   { id: 'shparro', nombre: 'SHParro', usa: ['herramientas'], icono: '<path d="M12 3v3M6 6h12v7H6zM9 9.500h6M8 13l-3 8M16 13l3 8M12 13v8"/>', sub: () => datos.herramientas.filter(t => t.status === 'available').map(t => (
     { id: t.id, nombre: t.shortName, titulo: t.name, forma: t.id, grande: true, resumen: () => t.description, hoja: () => [abrir(new URL(t.path, location.origin + '/shparro/').pathname, 'Abrir herramienta'), h('a', { class: 'portal', href: '/shparro/' }, 'Ver todo SHParro'), h('p', { class: 'vacio tipo' }, t.category + (t.offline ? '. Funciona sin internet.' : '.'))] })) },
   { id: 'servidor', nombre: 'Servidor', usa: ['sistema'], icono: '<path d="M4 4h16v7H4zM4 13h16v7H4zM8 7.500h.01M8 16.500h.01M12 7.500h5M12 16.500h5"/>', forma: 'servidor',
-    resumen() { const caidos = Object.entries(datos.sistema.servicios).filter(([, v]) => !v).map(([n]) => n); return caidos.length ? `Detenido: ${caidos.join(', ')}` : `Funciona bien. Encendido hace ${duracion(datos.sistema.encendido_seg)}`; },
+    resumen() { return caidos().length ? `Detenido: ${caidos().join(', ')}` : `Funciona bien. Encendido hace ${duracion(datos.sistema.encendido_seg)}`; },
     ancho: true, cada: 4, hoja() { tablero.pon(datos.sistema); return [tablero.nodo]; } },
   { id: 'libros', nombre: 'Libros', usa: ['libros'], icono: '<path d="M4 4h5v16H4zM9 4h5v16H9zM14.500 5l4.500-1 3 15.500-4.500 1z"/>', sub: () => [['leyendo', 'Leyendo'], ['por-leer', 'Por leer'], ['leido', 'Leídos'], ['abandonado', 'Abandonados']].map(([e, nombre]) => { const l = datos.libros.filter(x => x.estado === e);
     return { id: e, nombre, forma: 'libros:' + e, resumen: () => plural(l.length, 'libro', 'libros'), hoja: () => [agregar('libros', 'Agregar libro', { estado: e }), ...(l.length ? l.map(x => h('button', { class: 'fila', onclick: () => EDITA.libros(x) }, h('span', {}, x.titulo, x.autor && h('small', {}, x.autor)), h('b', { 'aria-hidden': 'true' }, '›'))) : [vacio('Aún no hay libros aquí.')])] }; }) },
   { id: 'casa', nombre: 'Casa', usa: ['luz'], icono: '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>', sub: () => [
-    { id: 'toda', nombre: 'Toda', titulo: 'Casa', forma: () => formaCasa('toda', datos.luz.encendida), vistaDe: 'casa', resumen: () => datos.luz.encendida ? 'Una luz encendida' : 'Todo apagado', hoja: () => [vacio('Elija un área para ver qué hay en ella.')] },
+    { id: 'toda', nombre: 'Toda', titulo: 'Casa', forma: () => formaCasa('toda', datos.luz.encendida), vistaDe: 'casa', resumen: () => `${datos.luz.encendida ? 'Una luz encendida' : 'Todo apagado'}. Elija un área para ver qué hay en ella.`, hoja: () => [] },
     ...AREAS.map(a => ({ id: a.id, nombre: a.nombre, forma: () => formaCasa(a.id, datos.luz.encendida), vistaDe: 'casa', resumen: () => { const n = enArea(a.id).length; return n ? plural(n, 'aparato', 'aparatos') : 'Aún no hay aparatos en esta área'; }, hoja: () => [...enArea(a.id).map(aparato), a.id === 'cuarto' && h('a', { class: 'fila', href: '/cuarto/' }, h('span', {}, 'La foto del cuarto'), h('b', { 'aria-hidden': 'true' }, '›'))] }))] },
 ];
 const N = SECCIONES.length, SERVIDOR = SECCIONES.find(s => s.id === 'servidor');
@@ -89,12 +112,13 @@ const N = SECCIONES.length, SERVIDOR = SECCIONES.find(s => s.id === 'servidor');
 // ---------------------------------------------------------------- Datos y hoja
 const estado = bien => { $('#enlace').textContent = bien ? 'JARVIS en línea' : 'JARVIS no responde'; $('#enlace').className = bien ? '' : 'caido'; };
 async function pedir(s) {
-  s.pedida = Date.now(); const antes = JSON.stringify(s.usa.map(n => datos[n])), fallaba = s.falla;
+  const foto = () => JSON.stringify([...s.usa, ...s.extra ?? []].map(n => datos[n]));
+  s.pedida = Date.now(); const antes = foto(), fallaba = s.falla;
   try {
-    await Promise.all(s.usa.map(async n => { datos[n] = n === 'herramientas' ? await fetch('/shparro/tools.json').then(r => { if (!r.ok) throw Error(r.status); return r.json(); }) : await api('GET', '/' + n, undefined, AbortSignal.timeout(20e3)); }));
+    await Promise.all([...(s.extra ?? []).map(n => api('GET', '/' + n, undefined, AbortSignal.timeout(3e3)).then(d => { datos[n] = d; }, () => { delete datos[n]; })), ...s.usa.map(async n => { datos[n] = n === 'herramientas' ? await fetch('/shparro/tools.json').then(r => { if (!r.ok) throw Error(r.status); return r.json(); }) : await api('GET', '/' + n, undefined, AbortSignal.timeout(20e3)); })]);
     estado(true); s.falla = false;
   } catch { estado(false); s.falla = true; }
-  if (s !== seccion() || !s.falla && !fallaba && $('#contenido').contains(document.activeElement) && antes === JSON.stringify(s.usa.map(n => datos[n]))) return;   // sin novedad, quien va con el teclado no pierde su lugar
+  if (s !== seccion() || !s.falla && !fallaba && $('#contenido').contains(document.activeElement) && antes === foto()) return;   // sin novedad, quien va con el teclado no pierde su lugar
   armarSub(); pintar();
 }
 const seccion = () => SECCIONES[actual], listo = s => s.usa.every(n => datos[n] !== undefined);
@@ -137,7 +161,7 @@ function pintar(entra = false) {
   if (entra) { [...c.children].forEach((e, i) => { e.style.animationDelay = `${60 + Math.min(i, 8) * 32}ms`; }); $('#hoja').scrollTop = 0; }
   modo = v.vistaDe ?? (v.grande ? 'grande' : v.ancho ? 'ancho' : ''); document.body.classList.toggle('grande', modo === 'grande' || modo === 'casa'); document.body.classList.toggle('en-casa', modo === 'casa'); document.body.classList.toggle('ancho', !!v.ancho);
   rotular(bien && modo === 'casa' ? v.id : null);
-  clearTimeout(forma); forma = setTimeout(() => { const f = v.forma, cual = typeof f === 'function' ? bien && f() : f ?? (bien && 'estacion'); if (cual) nube?.forma(cual, calma.matches); vista.meta = metaVista(); }, entra ? 110 : 0);
+  clearTimeout(forma); forma = setTimeout(() => { const f = v.forma, cual = typeof f === 'function' ? bien && f() : f ?? (bien && 'estacion'); if (cual && modo !== 'nada') nube?.forma(cual, calma.matches); vista.meta = metaVista(); }, entra ? 110 : 0);
 }
 
 // ---------------------------------------------------------------- Círculos
@@ -161,6 +185,7 @@ function medir() {
   vista.meta = metaVista(); sucio = true;
 }
 // La nube es protagonista donde hay poco texto; donde hay lista se hace a un lado y baja la voz.
+const eje = () => W * .47 + Math.min(780, W * .48) / 2;                         // el centro de la barra de plática
 const metaVista = () => {
   const v = { inc: .3, gira: 0, vaiven: .55 };
   if (modo === 'casa') Object.assign(v, { inc: .74, gira: .42, vaiven: .1 }); else if (modo === 'mapa') Object.assign(v, { inc: .85, gira: 0, vaiven: .22 });
@@ -169,11 +194,11 @@ const metaVista = () => {
     if (platica.hay() || !$('#memoria').hidden) return { ...v, ...(movil ? { x: 46, y: 84, escala: 19, alfa: .16 } : { x: W * .47 + 30, y: $('#platica header').offsetTop + $('#platica').offsetTop + 32, escala: 29, alfa: .2 }) };
     return { ...v, x: movil ? W / 2 : W * .68, y: H * (movil ? .5 : .56), escala: Math.min(H * .19, W * .3), alfa: .9 };
   }
-  if (movil) return { ...v, ...(modo === 'casa' ? { x: W * .5, y: H * .475, escala: Math.min(W * .3, H * .132), alfa: .45 } : modo === 'grande' ? { x: W / 2, y: H * .41, escala: Math.min(W * .3, H * .125), alfa: .95 } : { x: W * .8, y: H * (modo === 'ancho' ? .135 : .15), escala: modo === 'ancho' ? 54 : 74, alfa: .55 }) };
-  const chica = W < 1600, dentro = pisado && pisado !== 'toda';
-  if (modo === 'casa' && chica && dentro) return { ...v, x: W * .81, y: H * .6, escala: Math.min(H * .25, W * .135), alfa: .5 };
-  if (modo === 'ancho' && chica) return { ...v, x: W * .87, y: H * .19, escala: Math.min(H * .115, W * .07), alfa: .85 };
-  return { ...v, ...(modo === 'casa' ? { x: W * .735, y: H * .53, escala: Math.min(H * .27, W * .148), alfa: .5 } : modo === 'grande' ? { x: W * .74, y: H * .62, escala: Math.min(H * .27, W * .17), alfa: 1 } : { x: W * .865, y: H * (modo === 'ancho' ? .29 : .36), escala: Math.min(H * (modo === 'ancho' ? .17 : .22), W * .092), alfa: .85 }) };
+  if (modo === 'nada') return { ...v, x: W * .865, y: H * .5, escala: W * .09, alfa: 0 };
+  const dentro = pisado && pisado !== 'toda';
+  if (movil) return { ...v, ...(modo === 'casa' ? { x: W * .5, y: H * (dentro ? .54 : .475), escala: Math.min(W * .3, H * .132) * (dentro ? .8 : 1), alfa: .45 } : modo === 'grande' ? { x: W / 2, y: H * .41, escala: Math.min(W * .3, H * .125), alfa: .95 } : { x: W * .8, y: H * (modo === 'ancho' ? .135 : .15), escala: modo === 'ancho' ? 54 : 74, alfa: .55 }) };
+  if (modo === 'ancho' && W < 1600) return { ...v, x: W * .87, y: H * .19, escala: Math.min(H * .115, W * .07), alfa: .85 };
+  return { ...v, ...(modo === 'casa' ? { x: eje(), y: H * (dentro ? .48 : .5), escala: Math.min(H * .27, W * .148) * (dentro ? .9 : 1), alfa: .5 } : modo === 'ancho' ? { x: W * .865, y: H * .29, escala: Math.min(H * .17, W * .092), alfa: .85 } : { x: W * .865, y: H * .48, escala: Math.min(H * .24, W * (modo === 'grande' ? .105 : .092)), alfa: modo === 'grande' ? 1 : .85 }) };
 };
 const vista = { x: 0, y: 0, escala: 1, alfa: 0, inc: .3, gira: 0, vaiven: .55, meta: null, giro: 0, patada: 0, mx: 0, my: 0 };
 

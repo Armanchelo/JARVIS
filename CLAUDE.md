@@ -42,7 +42,8 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 
 `public/index.html` + `public/home/`: a la izquierda, el círculo graduado de una estación total; al girarlo cambia la sección. Si la sección tiene partes, le sale un segundo círculo. Cada una tiene su objeto en puntos (WebGL). La URL es `#seccion/parte` (p. ej. `#casa/cuarto`); `#platica` abre la plática. Las direcciones viejas (`#/pizarron`) siguen sirviendo. Secciones: Hoy, Agenda, Notas, SHParro (lee `/shparro/tools.json`), Servidor, Libros y Casa.
 
-- **Agregar una sección o parte:** una entrada en `SECCIONES` (`home.js`): `usa` (rutas de la API), `hoja()` (lo que se lee), `forma` (nombre en `FORMAS`, `cloud.js`) y, si tiene partes, `sub()`. Agrégala también en `SECCIONES` de `api/tools.py`, para que el chat pueda llevar a ella.
+- **Acomodo:** en pantalla ancha el texto va centrado a lo alto y el objeto a su derecha, a la altura del índice. Hoy es la página principal: sin objeto (`vistaDe: 'nada'`), en dos columnas, y debe caber sin desplazarse a 1920x955. Casa pone título, maqueta y aparatos sobre el eje de la barra de plática (`eje()`).
+- **Agregar una sección o parte:** una entrada en `SECCIONES` (`home.js`): `usa` (rutas de la API; sin ellas no se pinta), `extra` (rutas que pueden faltar), `hoja()` (lo que se lee), `forma` (nombre en `FORMAS`, `cloud.js`) y, si tiene partes, `sub()`. Agrégala también en `SECCIONES` de `api/tools.py`, para que el chat pueda llevar a ella.
 - **Agregar, cambiar y borrar** pasa siempre por `editar()` (`editor.js`); los campos de cada cosa están en `EDITA`.
 - **Casa:** áreas, muebles y aparatos son listas al inicio de `house.js`. El plano es de ejemplo hasta tener el real.
 - **Plática:** es la del panel (`panel/chat.js`) con otros textos. Vive en la página; al cerrarla con «Nueva plática» o salir queda el resumen.

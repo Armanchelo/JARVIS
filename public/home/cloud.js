@@ -22,7 +22,6 @@ const cerro = (x, z) => .75 * exp(-5 * ((x - .15) ** 2 + (z + .1) ** 2)) + .4 * 
 const tierra = (n = 22, k = 1.05, y = 0) => Array.from({ length: n }, (_, i) => 2 * i / (n - 1) - 1).flatMap(u => [sup(2, t => [k * (2 * t - 1), y + cerro(2 * t - 1, u), k * u]), sup(2, t => [k * u, y + cerro(u, 2 * t - 1), k * (2 * t - 1)])]);
 
 export const FORMAS = {
-  hoy: () => [bola([0, 0, 0], .42, 7, 1), ...[.62, .8, 1].map((r, i) => arco([0, 0, 0], r, X, [0, .25 + i * .2, 1 - i * .2])), ...Array.from({ length: 24 }, (_, i) => li([.5 * cos(i * T / 24), .5 * sin(i * T / 24), 0], [(i % 2 ? .58 : .7) * cos(i * T / 24), (i % 2 ? .58 : .7) * sin(i * T / 24), 0], 1))],
   cielo: () => [...[0, 25, 50, 72].map(l => arco([0, .95 * sin(l * PI / 180) - .4, 0], .95 * cos(l * PI / 180), X, Z)), ...Array.from({ length: 6 }, (_, i) => arco([0, -.4, 0], .95, [cos(i * PI / 6), 0, sin(i * PI / 6)], Y, 0, PI)), arco([0, -.4, 0], .95, X, [0, .8, .6], 0, PI, 1), bola([-.48, .26, .49], .12, 2, 1)],
   dolar: () => [arco([0, 0, .1], .95, X, Y), arco([0, 0, -.1], .95, X, Y), arco([0, 0, .1], .8, X, Y), ...Array.from({ length: 60 }, (_, i) => li([.95 * cos(i * T / 60), .95 * sin(i * T / 60), -.1], [.95 * cos(i * T / 60), .95 * sin(i * T / 60), .1])),
     arco([0, .22, .1], .24, X, Y, .5, 4.6, 1), arco([0, -.24, .1], .24, X, Y, -PI / 2 - .1, 1.55, 1), arco([0, -.24, .1], .24, X, Y, PI + .3, 1.5 * PI, 1), li([0, -.62, .1], [0, .62, .1], 1)],
