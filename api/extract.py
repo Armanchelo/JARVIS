@@ -209,7 +209,7 @@ def leer(ruta: Path, desde: int = 1) -> dict:
 if __name__ == "__main__":
     try:
         import resource  # solo en Linux; pdftotext hereda el límite
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORIA, MEMORIA))
+        resource.setrlimit(resource.RLIMIT_DATA, (MEMORIA, MEMORIA))  # no RLIMIT_AS: ese cuenta también los idiomas del sistema, 220 MB que no se usan
         Path("/proc/self/oom_score_adj").write_text("1000")  # si falta memoria, que caiga este y no la API
     except (ImportError, OSError):
         pass
@@ -221,5 +221,6 @@ if __name__ == "__main__":
         salida = {"error": "El archivo pide demasiada memoria para este equipo."}
     except Exception as e:  # un archivo dañado puede fallar de mil formas
         print(f"{type(e).__name__}: {e}", file=sys.stderr)
-        salida = {"error": "No se pudo leer: el archivo está dañado o no es del tipo que dice su nombre."}
+        salida = {"error": "El archivo pide demasiada memoria para este equipo." if "out of memory" in str(e)  # así lo dice el lector de XML
+                  else "No se pudo leer: el archivo está dañado o no es del tipo que dice su nombre."}
     sys.stdout.buffer.write(json.dumps(salida, ensure_ascii=False).encode())
