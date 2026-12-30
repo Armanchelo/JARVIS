@@ -750,6 +750,16 @@ body.en-platica .pl-form { width: min(760px, calc(100vw - 28px)); }
 }
 .pl-form button:hover { background: var(--led-fuerte); }
 .pl-form svg { width: 21px; height: 21px; }
+.pl-form { flex-wrap: wrap; }
+.pl-form textarea { flex-basis: 0; }
+.pl-form.soltar { outline: 2px dashed var(--led); }
+.ficha { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 12px; }
+.ficha[hidden] { display: none; }
+.ficha span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ficha small, .adjunto { color: var(--texto-tenue); font-size: 14px; }
+.ficha small { flex: none; margin-right: auto; }
+.adjunto { display: block; margin-top: 4px; }
+.pl-form :is(.clip, .ficha button) { background: none; color: var(--texto-tenue); font-size: 22px; }
 .pl-form #pl-buscar { background: none; color: var(--texto-tenue); }
 .pl-form #pl-buscar:hover { color: var(--led); }
 .pl-form #pl-buscar[aria-pressed=true] { background: rgba(255, 231, 184, .2); color: var(--led); box-shadow: inset 0 0 0 2px var(--led); }

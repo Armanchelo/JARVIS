@@ -4,7 +4,7 @@
 // #/pizarron, #/servidor, #/herramientas, #/libros o #/platica para que "atrás" funcione.
 
 import { ZONAS } from '../zones.js';
-import { ejecutarAccion, fuentes, posicionParaEnviar, preguntar, resumir } from './chat.js';
+import { crearAdjunto, ejecutarAccion, fuentes, posicionParaEnviar, preguntar, resumir } from './chat.js';
 import { CLIMA, api, cuandoTexto, duracion, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from './common.js';
 import { markdown } from './markdown.js';
 import { pideBusqueda } from './search-request.js';
@@ -967,15 +967,19 @@ let buscando = false;
 const formPlatica = $('#form-platica');
 const inPlatica = $('#in-platica');
 const logPlatica = $('#pl-mensajes');
+const adjunto = crearAdjunto({ zona: formPlatica, avisar: t => { if (t) aviso(t); }, cambio() { pintarBuscar(); if (adjunto.hay()) abrirPlatica(); } });
+formPlatica.prepend(adjunto.nodos[0]);
+$('#pl-buscar').after(...adjunto.nodos.slice(1));
 
 function pintarPlatica() {
   logPlatica.replaceChildren(...(mensajes.length
     ? mensajes.map(m => m.role === 'user'
-      ? h('p', { class: 'pl-mensaje pl-mio' }, h('span', { class: 'sr' }, 'Usted: '), m.content)
-      : h('div', { class: 'pl-mensaje pl-jarvis' }, h('span', { class: 'sr' }, 'JARVIS: '), markdown(m.content), fuentes(m), acciones(m)))
+      ? h('p', { class: 'pl-mensaje pl-mio' }, h('span', { class: 'sr' }, 'Usted: '), m.content, m.archivo && h('small', { class: 'adjunto' }, m.archivo))
+      : h('div', { class: 'pl-mensaje pl-jarvis' }, h('span', { class: 'sr' }, 'JARVIS: '), markdown(m.content, !m.con_archivos), fuentes(m), acciones(m)))
     : [h('p', { class: 'vacio' }, 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en Memoria.')]));
   if (esperandoRespuesta) logPlatica.append(h('p', { class: 'pl-mensaje pl-espera' }, h('span', { class: 'pl-reactor', 'aria-hidden': 'true' }), buscando ? 'Buscando en internet…' : 'Pensando…'));
-  $('#pl-enviar').disabled = $('#pl-nueva').disabled = inPlatica.readOnly = esperandoRespuesta;
+  $('#pl-nueva').disabled = inPlatica.readOnly = esperandoRespuesta;
+  pintarBuscar();
   $('#pl-nueva').hidden = !mensajes.length;
   verUltimoTurno();
 }
@@ -1082,9 +1086,12 @@ function resumirPlatica() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) resumirPlatica(); });
 
 function pintarBuscar() {
-  const activo = buscarManual || pideBusqueda(inPlatica.value);
+  const activo = !adjunto.hay() && (buscarManual || pideBusqueda(inPlatica.value)); // archivos e internet nunca van juntos
+  $('#pl-enviar').disabled = esperandoRespuesta || adjunto.subiendo();
+  $('#pl-buscar').disabled = adjunto.hay();
+  adjunto.boton.disabled = esperandoRespuesta;
   $('#pl-buscar').setAttribute('aria-pressed', activo);
-  inPlatica.placeholder = activo ? '¿Qué busco en internet?' : 'Platicar con JARVIS';
+  inPlatica.placeholder = adjunto.hay() ? '¿Qué quiere saber?' : activo ? '¿Qué busco en internet?' : 'Platicar con JARVIS';
   return activo;
 }
 $('#pl-buscar').addEventListener('click', () => {
@@ -1145,11 +1152,13 @@ vv?.addEventListener('scroll', medirTeclado);
 formPlatica.addEventListener('submit', async e => {
   e.preventDefault();
   const texto = inPlatica.value.trim();
-  if (!texto || esperandoRespuesta) return;
+  if (!texto || esperandoRespuesta || adjunto.subiendo()) return;
+  const archivo = adjunto.ruta();
   buscando = pintarBuscar();
   const manual = buscarManual;
   if (!mensajes.length) platicaId = Date.now(); // empieza al escribir, no al cargar la página
-  mensajes.push({ role: 'user', content: texto });
+  mensajes.push({ role: 'user', content: texto, archivo });
+  adjunto.poner(null);
   inPlatica.value = '';
   buscarManual = false;
   pintarBuscar();
@@ -1163,6 +1172,7 @@ formPlatica.addEventListener('submit', async e => {
   } catch (err) {
     mensajes.pop(); // sin respuesta no cuenta: el texto vuelve al cuadro para reintentar
     inPlatica.value = texto;
+    if (archivo) adjunto.poner({ nombre: archivo, ruta: archivo });
     buscarManual = manual;
     pintarBuscar();
     // Si se cortó la red, el servidor pudo alcanzar a crear o cambiar algo.
@@ -1183,6 +1193,7 @@ $('#pl-nueva').addEventListener('click', () => {
   resumirPlatica();
   mensajes = [];
   resumidos = 0;
+  adjunto.poner(null);
   verMemoria(false);
   pintarPlatica();
   inPlatica.focus();

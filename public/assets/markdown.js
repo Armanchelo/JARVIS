@@ -7,7 +7,7 @@ const LINEA = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const TITULO = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*$/;
 const CODIGO = /^\s*(```|~~~)/;
 const SEPARADOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const EN_LINEA = /\\([\\`*_#|~[\]])|(`+)(.+?)\2|\*\*(.+?)\*\*|(?<![\w*])\*(?![\s*])(.+?)(?<!\s)\*(?!\w)|\[([^\]]+)\]\(((?:https?:\/\/|\/(?!\/))[^\s)]+)\)|(https?:\/\/[^\s<>)]*[^\s<>).,;:])/;
+const EN_LINEA = /\\([\\`*_#|~[\]])|(`+)(.+?)\2|\*\*(.+?)\*\*|(?<![\w*])\*(?![\s*])(.+?)(?<!\s)\*(?!\w)|\[([^\]]+)\]\(((?:https?:\/\/|\/(?![\/\\]))[^\s)]+)\)|(https?:\/\/[^\s<>)]*[^\s<>).,;:])/;
 
 const esTabla = (l, i) => l[i].includes('|') && l[i + 1]?.includes('|') && SEPARADOR.test(l[i + 1]);
 const empiezaBloque = (l, i) => LISTA.test(l[i]) || LINEA.test(l[i]) || TITULO.test(l[i])
@@ -94,13 +94,21 @@ export function arbol(texto) {
   return salida;
 }
 
-function aNodo(x) {
+function aNodo(x, externos) {
   if (typeof x === 'string') return x;
   const [etiqueta, ...resto] = x;
+  if (etiqueta === 'a' && !externos && !resto[0].href.startsWith('/')) return document.createTextNode(sinEnlace(resto));
   const el = document.createElement(etiqueta);
   if (resto[0]?.constructor === Object) Object.assign(el, resto.shift());
-  el.append(...resto.map(aNodo));
+  el.append(...resto.map(y => aNodo(y, externos)));
   return el;
 }
 
-export const markdown = texto => arbol(texto).map(aNodo);
+const soloTexto = x => typeof x === 'string' ? x : x.slice(1).filter(y => y.constructor !== Object).map(soloTexto).join('');
+export function sinEnlace([{ href }, ...hijos]) {
+  const texto = hijos.map(soloTexto).join('');
+  return texto === href ? href : `${texto} (${href})`;
+}
+
+/** Sin `externos`, los enlaces a otros sitios quedan como texto: así un archivo no puede armar uno que se lleve datos al tocarlo. */
+export const markdown = (texto, externos = true) => arbol(texto).map(x => aNodo(x, externos));

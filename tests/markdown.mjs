@@ -1,6 +1,6 @@
 // Autoprueba del Markdown de la plática: node tests/markdown.mjs
 import assert from 'node:assert/strict';
-import { arbol } from '../public/assets/markdown.js';
+import { arbol, sinEnlace } from '../public/assets/markdown.js';
 
 const es = (texto, esperado) => assert.deepEqual(arbol(texto), esperado, texto);
 const A = url => ({ href: url, target: '_blank', rel: 'noopener' });
@@ -21,6 +21,9 @@ es('[x](https://a.mx) y https://b.mx.', [['p', ['a', A('https://a.mx'), 'x'], ' 
 es('[R](/shparro/#tool=stakeout) [m](//malo.mx)', [['p', ['a', A('/shparro/#tool=stakeout'), 'R'], ' [m](//malo.mx)']]);
 // Nada peligroso se convierte en enlace ni en HTML.
 es('[x](javascript:alert(1)) <img src=x onerror=1>', [['p', '[x](javascript:alert(1)) <img src=x onerror=1>']]);
+es('[x](/\\malo.mx)', [['p', '[x](/\\malo.mx)']]);
+// Tras leer un archivo, los enlaces de fuera quedan como texto, con su dirección a la vista.
+assert.equal(sinEnlace(arbol('[vea **esto**](https://malo.mx/?d=1)')[0][1].slice(1)), 'vea esto (https://malo.mx/?d=1)');
 // Entradas raras: siempre termina.
 for (const t of ['', '|', '-', '- ', '**', '1.', '>', '  - a\n- b\n    c', '|a|\n|-|', '\n\n', '*a', '- a\n\n\n- b']) arbol(t);
 console.log('ok');

@@ -26,7 +26,11 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
+import threading
 import time
+import unicodedata
+import uuid
 from contextlib import asynccontextmanager, closing
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -40,11 +44,15 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
 import chat  # también carga api/.env
+import extract
 import windows_status
 
 RAIZ = Path(__file__).resolve().parent.parent
 DB_PATH = RAIZ / "data" / "jarvis.db"
 CAMPO_DIR = RAIZ / "data" / "campo"  # fotos de las Notas de campo de SHParro
+# Los archivos que JARVIS puede leer en la plática. En Windows (desarrollo) quedan dentro de data/.
+ARCHIVOS_DIR = Path(os.environ.get("FILES_DIR") or (RAIZ / "data" / "files" if os.name == "nt" else "~/Documentos/JARVIS")
+                    ).expanduser() / "Originales"
 
 # Un cliente compartido: reutiliza conexiones y gasta menos memoria.
 client = httpx.AsyncClient(timeout=15.0, follow_redirects=True,
@@ -74,6 +82,7 @@ CREATE TABLE IF NOT EXISTS platica_uso (
     modelo TEXT NOT NULL, entrada INTEGER NOT NULL, en_cache INTEGER NOT NULL, salida INTEGER NOT NULL,
     busquedas INTEGER NOT NULL DEFAULT 0, peticiones INTEGER NOT NULL DEFAULT 1,
     herramientas INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS platicas_con_archivos (platica INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS recuerdos (
     id INTEGER PRIMARY KEY AUTOINCREMENT, texto TEXT NOT NULL, categoria TEXT NOT NULL,
     etiquetas TEXT NOT NULL DEFAULT '', caduca TEXT NOT NULL DEFAULT '', platica INTEGER,
@@ -156,6 +165,10 @@ async def _respaldar_a_diario() -> None:
 async def lifespan(_app: FastAPI):
     DB_PATH.parent.mkdir(exist_ok=True)
     CAMPO_DIR.mkdir(exist_ok=True)
+    try:
+        ARCHIVOS_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as e:  # sin la carpeta, lo demás sigue sirviendo
+        print(f"No se pudo crear la carpeta de archivos: {e}", flush=True)
     # Archivos que antes tenían el nombre en español.
     for viejo, nuevo in (("perfil.md", chat.PERFIL_PATH), ("gnss_elementos.json", ELEMENTOS_PATH)):
         if (anterior := nuevo.with_name(viejo)).exists() and not nuevo.exists():
@@ -417,11 +430,12 @@ async def platicar(p: Platica) -> dict:
     """Contesta el último mensaje. La plática la tiene el navegador; aquí quedan el uso y los recuerdos."""
     if p.mensajes[-1].role != "user":
         raise HTTPException(422, "El último mensaje debe ser del usuario.")
+    candado = con_archivos(p.platica)
     try:
         r = await chat.responder(client, [m.model_dump() for m in p.mensajes], p.buscar,
-                                    tools.DEFINICIONES, functools.partial(
+                                    tools.DE_LECTURA if candado else tools.DEFINICIONES, functools.partial(
                                         tools.ejecutar, sin_posicion=p.sin_posicion, platica=p.platica,
-                                        posicion=p.posicion and p.posicion.model_dump()), memoria(p.platica), perillas())
+                                        posicion=p.posicion and p.posicion.model_dump()), memoria(p.platica), perillas(), candado)
     except chat.ErrorModelo as e:
         if e.uso and e.uso["entrada"]:
             _anotar_uso(e.uso)
@@ -431,7 +445,106 @@ async def platicar(p: Platica) -> dict:
     if r["texto"] is None:
         raise HTTPException(502, "El modelo no alcanzó a contestar. Intente de nuevo.")
     return {"texto": r["texto"], "fuentes": r["fuentes"], "citadas": r["citadas"], "busquedas": uso["busquedas"],
-            "acciones": r["acciones"]}
+            "acciones": r["acciones"], "con_archivos": con_archivos(p.platica)}
+
+
+# -------------------------------------------------------------------- Archivos
+
+MAX_ARCHIVO = 25 * 1024 * 1024
+ESPERA_LECTURA = 60  # segundos
+_leyendo = threading.Lock()  # uno a la vez: la memoria no alcanza para más
+
+
+def con_archivos(platica: int | None) -> bool:
+    """Si en esta plática ya se leyó un archivo. Desde entonces solo puede consultar: el archivo es texto
+    ajeno y podría traer instrucciones escondidas."""
+    return platica is not None and bool(filas("SELECT 1 FROM platicas_con_archivos WHERE platica = ?", (platica,)))
+
+
+def poner_candado(platica: int) -> None:
+    ejecutar("INSERT OR IGNORE INTO platicas_con_archivos (platica) VALUES (?)", (platica,))
+
+
+def _archivo(ruta: str) -> Path:
+    """La ruta de un archivo dentro de la carpeta permitida: sin salirse, sin ocultos y sin enlaces."""
+    base, partes = ARCHIVOS_DIR.resolve(), re.split(r"[\\/]", ruta)
+    destino = base
+    for x in partes:
+        destino = destino / x
+        if not x or x.startswith(".") or "\0" in x or ":" in x or destino.is_symlink():
+            raise HTTPException(404, "No existe ese archivo.")
+    if not destino.is_file() or not destino.resolve().is_relative_to(base):
+        raise HTTPException(404, "No existe ese archivo.")
+    return destino
+
+
+@app.get("/api/archivos")
+def listar_archivos() -> list[dict]:
+    """Lo que hay en la carpeta, lo más nuevo primero. `se_puede_leer`: si es de un tipo conocido."""
+    lista = []
+    for carpeta, subcarpetas, nombres in os.walk(ARCHIVOS_DIR):
+        subcarpetas[:] = [x for x in subcarpetas if not x.startswith(".")]
+        for nombre in nombres:
+            x = Path(carpeta, nombre)
+            if nombre.startswith(".") or x.is_symlink():
+                continue
+            try:
+                datos = x.stat()
+            except OSError:  # lo borraron mientras se listaba
+                continue
+            lista.append({"archivo": x.relative_to(ARCHIVOS_DIR).as_posix(), "bytes": datos.st_size,
+                          "cambiado": datetime.fromtimestamp(datos.st_mtime).isoformat(timespec="minutes"),
+                          "se_puede_leer": x.suffix.lower() in extract.LECTORES})
+    return sorted(lista, key=lambda x: x["cambiado"], reverse=True)
+
+
+@app.put("/api/archivos/{nombre}")
+async def subir_archivo(nombre: str, request: Request) -> dict:
+    """Guarda un archivo adjunto (el cuerpo crudo). Nunca reemplaza: si el nombre ya existe agrega «(2)»."""
+    nombre = unicodedata.normalize("NFC", re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*«»]', "_", nombre)).strip(" .")
+    tallo, tipo = Path(nombre).stem[:100].rstrip(" ."), Path(nombre).suffix.lower()
+    if not tallo or tipo not in extract.LECTORES:
+        raise HTTPException(415, "Ese tipo de archivo no se puede leer. Sirven PDF, Word (.docx), Excel (.xlsx), CSV, "
+                                 "texto y código.")
+    ARCHIVOS_DIR.mkdir(parents=True, exist_ok=True)
+    recibido = ARCHIVOS_DIR / f".{uuid.uuid4().hex}"
+    try:
+        await _recibir(request, recibido, MAX_ARCHIVO, "El archivo supera 25 MB.")
+        for n in range(1, 1000):
+            destino = ARCHIVOS_DIR / f"{tallo}{f' ({n})' if n > 1 else ''}{tipo}"
+            try:
+                os.link(recibido, destino)  # falla si ya existe: así es imposible sobrescribir
+                return {"archivo": destino.name}
+            except FileExistsError:
+                continue
+        raise HTTPException(409, "Ya hay demasiados archivos con ese nombre.")
+    finally:
+        recibido.unlink(missing_ok=True)
+
+
+@app.get("/api/archivos/{ruta:path}/texto")
+def texto_de_archivo(ruta: str, desde: int = Query(1, ge=1)) -> dict:
+    """El texto por partes. `siguiente` dice desde dónde seguir, o null si ya no falta nada."""
+    archivo = _archivo(ruta)
+    if archivo.suffix.lower() not in extract.LECTORES:
+        raise HTTPException(415, "Ese tipo de archivo todavía no se puede leer.")
+    if archivo.stat().st_size > MAX_ARCHIVO:
+        raise HTTPException(413, "El archivo supera 25 MB.")
+    with _leyendo:
+        try:
+            r = subprocess.run([sys.executable, extract.__file__, str(archivo), str(desde)], capture_output=True,
+                               stdin=subprocess.DEVNULL, timeout=ESPERA_LECTURA)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(422, "El archivo tardó demasiado en leerse.")
+    if r.stderr:
+        print(f"Lectura de archivo: {r.stderr[-300:].decode(errors='replace')}", flush=True)
+    try:
+        datos = json.loads(r.stdout)
+    except ValueError:  # el sistema lo detuvo
+        raise HTTPException(422, "No se pudo leer: el archivo pide demasiada memoria o está dañado.")
+    if "error" in datos:
+        raise HTTPException(422, datos["error"])
+    return datos
 
 
 # --------------------------------------------------------------------- Memoria
@@ -567,7 +680,11 @@ async def _resumir(p: PorResumir) -> None:
             return
         for intento in range(2):  # nadie ve si falla: se reintenta una vez
             try:
-                texto, uso = await chat.resumir(client, [m.model_dump() for m in p.mensajes])
+                mensajes = [m.model_dump() for m in p.mensajes]
+                if con_archivos(p.platica):  # lo leído en un archivo no debe poder escribir en la memoria
+                    mensajes = [m | {"content": "(Contestó sobre un archivo.)", "eventos": []} if m["role"] == "assistant"
+                                else m for m in mensajes]
+                texto, uso = await chat.resumir(client, mensajes)
                 break
             except chat.ErrorModelo as e:
                 print(f"No se pudo resumir la plática: {e}", flush=True)
@@ -1140,7 +1257,7 @@ def borrar_nota_campo(id_: str) -> None:
     _borrar_fotos(_fotos_de(nota))
 
 
-async def _recibir_foto(request: Request, destino: Path, maximo: int, aviso: str) -> int:
+async def _recibir(request: Request, destino: Path, maximo: int, aviso: str) -> int:
     """Guarda el cuerpo de la petición en `destino` solo si llegó completo. Devuelve su tamaño."""
     temporal = destino.with_name(destino.name + ".subiendo")
     total = 0
@@ -1152,7 +1269,7 @@ async def _recibir_foto(request: Request, destino: Path, maximo: int, aviso: str
                     raise HTTPException(413, aviso)
                 archivo.write(trozo)
         if not total:
-            raise HTTPException(400, "La foto llegó vacía.")
+            raise HTTPException(400, "El archivo llegó vacío.")
         temporal.replace(destino)
     finally:
         temporal.unlink(missing_ok=True)
@@ -1166,7 +1283,7 @@ async def subir_foto_campo(id_: str, request: Request) -> None:
     tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if not tipo.startswith("image/"):
         raise HTTPException(415, "Solo se aceptan imágenes.")
-    total = await _recibir_foto(request, CAMPO_DIR / id_, MAX_FOTO, "La foto supera 25 MB.")
+    total = await _recibir(request, CAMPO_DIR / id_, MAX_FOTO, "La foto supera 25 MB.")
     ejecutar("INSERT INTO campo_imagenes (id, tipo, bytes) VALUES (?, ?, ?) "
              "ON CONFLICT(id) DO UPDATE SET tipo = excluded.tipo, bytes = excluded.bytes", (id_, tipo, total))
 
@@ -1189,7 +1306,7 @@ async def subir_miniatura_campo(id_: str, request: Request) -> None:
         raise HTTPException(415, "La miniatura debe ser JPEG.")
     if not (CAMPO_DIR / id_).exists():
         raise HTTPException(404, "No existe esa foto.")
-    await _recibir_foto(request, _miniatura(id_), MAX_MINIATURA, "La miniatura supera 300 KB.")
+    await _recibir(request, _miniatura(id_), MAX_MINIATURA, "La miniatura supera 300 KB.")
 
 
 @app.get("/api/campo/imagenes/{id_}/miniatura")

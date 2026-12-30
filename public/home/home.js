@@ -322,8 +322,8 @@ $('#nube').addEventListener('webglcontextlost', () => { nube = null; });
 let platicando = false, propia = false;
 const platica = crearPlatica({
   pinta() { if (platicando) { document.body.classList.toggle('con-mensajes', platica.hay()); pintar(); } ajustarRenglones(); },
-  cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true,
-  textos: { escribe: 'Pregúntele algo a JARVIS', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
+  cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true, adjuntos: true,
+  textos: { escribe: 'Pregúntele a JARVIS', archivo: '¿Qué quiere saber?', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
 });
 function ajustarRenglones() { platica.inp.style.height = 'auto'; platica.inp.style.height = `${Math.min(platica.inp.scrollHeight, 180)}px`; }
 /** `gira`: se sale porque se giró el círculo, y entonces él escribe la dirección. */
@@ -348,9 +348,11 @@ $('#opciones').append(botonMemoria, platica.nodos[0], h('button', { type: 'butto
 $('#platica').append(platica.nodos[1], platica.nodos[2]); $('#platicar').append(platica.nodos[3]);
 platica.nodos[3].lastChild.setAttribute('aria-label', 'Enviar'); platica.nodos[3].lastChild.innerHTML = svg('<path d="M5 12h14M13 6l6 6-6 6"/>');
 platica.inp.addEventListener('click', abrirPlatica); platica.inp.addEventListener('input', () => { abrirPlatica(); ajustarRenglones(); });
+for (const e of ['drop', 'change']) platica.nodos[3].addEventListener(e, x => { if (x.target.type === 'file' || e === 'drop') abrirPlatica(); }, true);   // al adjuntar también se abre
 platica.nodos[3].addEventListener('submit', () => { abrirPlatica(); if (!$('#memoria').hidden) verMemoria(false); }, true);
 const vv = window.visualViewport, teclado = () => document.documentElement.style.setProperty('--teclado', `${vv.scale > 1.01 ? 0 : Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
 vv?.addEventListener('resize', teclado); vv?.addEventListener('scroll', teclado);
+new ResizeObserver(() => document.documentElement.style.setProperty('--crece', `${Math.max(0, $('#platicar').offsetHeight - 58)}px`)).observe($('#platicar'));   // la plática sube si la barra crece
 
 // Las direcciones de la portada anterior (#/pizarron) siguen sirviendo
 const ANTES = { pizarron: 'agenda', herramientas: 'shparro' }, lugar = () => { const [a, b] = location.hash.replace(/^#\/?/, '').split('/'); return [ANTES[a] ?? a, b]; };

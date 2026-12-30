@@ -1,6 +1,6 @@
 // La plática del panel y de la portada. Solo vive en esta página: al cerrarla queda el resumen.
 
-import { ejecutarAccion, fuentes, preguntar, resumir } from '../assets/chat.js';
+import { crearAdjunto, ejecutarAccion, fuentes, preguntar, resumir } from '../assets/chat.js';
 import { h } from '../assets/common.js';
 import { markdown } from '../assets/markdown.js';
 import { pideBusqueda } from '../assets/search-request.js';
@@ -10,8 +10,8 @@ const cortada = e => e instanceof TypeError || e.name === 'TimeoutError';
 
 const DEL_PANEL = { escribe: 'Escribe aquí', vacia: 'Escribe para empezar. Al terminar o pasar a reposo se cierra y solo queda un resumen breve.', revisa: 'revisa', terminar: 'Terminar' };
 
-/** pinta() rehace el centro; cambio() avisa que JARVIS pudo tocar datos; enReposo() si nadie mira; llevar() si puede cambiar de sección sin que toquen el botón. `varias`: el mensaje puede llevar varios renglones. */
-export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, textos = DEL_PANEL, varias = false }) {
+/** pinta() rehace el centro; cambio() avisa que JARVIS pudo tocar datos; enReposo() si nadie mira; llevar() si puede cambiar de sección sin que toquen el botón. `varias`: el mensaje puede llevar varios renglones. `adjuntos`: con clip; la app de la tablet no sabe elegir archivos. */
+export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, textos = DEL_PANEL, varias = false, adjuntos = false }) {
   let mensajes = [], id, resumidos = 0, esperando = '', manual = false;
 
   const lista = h('ul', { id: 'mensajes', 'aria-live': 'polite' });
@@ -24,19 +24,22 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
   const enviar = h('button', {}, varias ? h('span', {}, 'Enviar') : 'Enviar');
   const terminar = h('button', { type: 'button', id: 'terminar', class: 'marco', onclick: () => cerrar() }, textos.terminar);
   const forma = h('form', { onsubmit: pregunta }, globo, inp, enviar);
+  const adjunto = adjuntos ? crearAdjunto({ zona: forma, avisar: t => avisar(t), cambio: () => barra() }) : null;
+  if (adjunto) { forma.prepend(adjunto.nodos[0]); globo.after(...adjunto.nodos.slice(1)); }
   const falla = h('p', { class: 'falla', role: 'status', hidden: true });                       // aquí y no en el panel: si se cambia de herramienta, al volver sigue
   const avisar = texto => { falla.textContent = texto; falla.hidden = !texto; };
   const nodos = [terminar, lista, falla, forma];
 
-  const buscar = () => manual || pideBusqueda(inp.value);
+  const buscar = () => !adjunto?.hay() && (manual || pideBusqueda(inp.value));  // archivos e internet nunca van juntos
   function barra() {
     globo.setAttribute('aria-pressed', String(buscar()));
-    inp.placeholder = buscar() ? '¿Qué busco?' : textos.escribe;
-    enviar.disabled = globo.disabled = inp.readOnly = !!esperando;
+    inp.placeholder = adjunto?.hay() ? textos.archivo : buscar() ? '¿Qué busco?' : textos.escribe;
+    enviar.disabled = !!esperando || !!adjunto?.subiendo(); globo.disabled = !!esperando || !!adjunto?.hay(); inp.readOnly = !!esperando;
+    if (adjunto) adjunto.boton.disabled = !!esperando;
   }
   function pintar() {
-    lista.replaceChildren(...mensajes.map(m => m.role === 'user' ? h('li', { class: 'mio' }, m.content)
-      : h('li', { class: 'suyo' }, markdown(m.content), fuentes(m), acciones(m))));
+    lista.replaceChildren(...mensajes.map(m => m.role === 'user' ? h('li', { class: 'mio' }, m.content, m.archivo && h('small', { class: 'adjunto' }, m.archivo))
+      : h('li', { class: 'suyo' }, markdown(m.content, !m.con_archivos), fuentes(m), acciones(m))));
     if (!mensajes.length) lista.append(h('li', { class: 'nota' }, textos.vacia));
     if (esperando) lista.append(h('li', { class: 'nota' }, esperando));
     terminar.hidden = !mensajes.length || !!esperando;
@@ -61,11 +64,11 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
 
   async function pregunta(e) {
     e.preventDefault();
-    const texto = inp.value.trim(), conBusqueda = buscar(), eraManual = manual;
-    if (!texto || esperando) return;
+    const texto = inp.value.trim(), conBusqueda = buscar(), eraManual = manual, archivo = adjunto?.ruta();
+    if (!texto || esperando || adjunto?.subiendo()) return;
     if (!mensajes.length) id = Date.now();
-    mensajes.push({ role: 'user', content: texto });
-    inp.value = ''; manual = false; esperando = conBusqueda ? 'Buscando en internet…' : 'Pensando…';
+    mensajes.push({ role: 'user', content: texto, archivo });
+    adjunto?.poner(null); inp.value = ''; manual = false; esperando = conBusqueda ? 'Buscando en internet…' : 'Pensando…';
     if (matchMedia('(hover: none)').matches) inp.blur();                       // baja el teclado para leer la respuesta
     avisar(''); pintar();
     try {
@@ -73,7 +76,7 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
       mensajes.push(r);
       if (r.acciones.length) cambio();
     } catch (err) {                                                            // sin respuesta no cuenta: el texto vuelve para reintentar
-      mensajes.pop(); inp.value = texto; manual = eraManual;
+      mensajes.pop(); inp.value = texto; manual = eraManual; if (archivo) adjunto.poner({ nombre: archivo, ruta: archivo });
       if (cortada(err)) cambio();
       avisar(cortada(err) ? `Se cortó la conexión. Puede que sí se haya hecho: ${textos.revisa} antes de reenviar.` : `No hubo respuesta. ${err.message}`);
     }
@@ -91,7 +94,7 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
   function cerrar() {
     if (esperando) return;                                                     // al llegar la respuesta se vuelve a revisar
     guardar();
-    mensajes = []; resumidos = 0; inp.value = ''; manual = false; avisar(''); pintar();
+    mensajes = []; resumidos = 0; inp.value = ''; manual = false; adjunto?.poner(null); avisar(''); pintar();
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) guardar(); });
 
