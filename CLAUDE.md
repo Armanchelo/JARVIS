@@ -6,6 +6,8 @@ JARVIS es esta laptop convertida en servidor personal. Aloja herramientas web he
 
 El dueño habla español: responde en español. No tiene contraseña de sudo disponible para Claude: los comandos que requieran `sudo` se le entregan listos para copiar y él los corre.
 
+JARVIS es el enlace con el mundo: internet, datos guardados, chat y casa. SHParro es el motor de trabajo (cálculos, mapas y dibujo) y Mary acompaña en campo; los dos se apoyan en JARVIS. Un cálculo técnico nuevo va en SHParro, no aquí.
+
 ## Arquitectura
 
 ```
