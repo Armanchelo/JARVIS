@@ -6,7 +6,7 @@ import { crearPlatica } from '../panel/chat.js';
 import { editar } from './editor.js';
 import { crearTablero } from './gauges.js';
 import { areaEn, AREAS, crearMaqueta, enArea, enCuarto, formaCasa, rotulos } from './house.js';
-import { memoria } from './memory.js';
+import { crearMemoria, crearPersonalidad, hojaUso, resumenUso } from './jarvis.js';
 
 const $ = s => document.querySelector(s), svg = t => `<svg viewBox="0 0 24 24" aria-hidden="true">${t}</svg>`;
 const datos = {};
@@ -54,6 +54,8 @@ async function cambiarLuz() { try { datos.luz = await api('PUT', '/luz', { encen
 const aparato = a => a.luz ? h('button', { class: 'fila', role: 'switch', 'aria-checked': String(datos.luz.encendida), onclick: cambiarLuz }, h('span', {}, a.nombre), h('b', {}, datos.luz.encendida ? 'Encendida' : 'Apagada'), h('i', { class: 'interruptor' }))
   : a.abre ? h('button', { class: 'fila', onclick: () => girarA(mayor, SECCIONES.findIndex(s => s.id === a.abre)) }, h('span', {}, a.nombre), h('b', {}, '›')) : fila(a.nombre, null, 'Aún no informa su estado');
 
+const releer = () => pedir(seccion()), personalidad = crearPersonalidad(releer), memoria = crearMemoria(releer);
+
 // ---------------------------------------------------------------- Secciones. `sub` abre el segundo círculo; `forma` es el objeto de la nube
 const hechos = n => vivos(n).filter(t => !t.hecho).length, clima = () => datos.info.clima;
 const abrir = (href, texto) => h('a', { class: 'abrir', href }, texto, h('span', { innerHTML: svg('<path d="M5 12h14M13 6l6 6-6 6"/>') }));
@@ -77,6 +79,7 @@ function hojaHoy() {
         c ? ir_a('#hoy/cielo', 'Sol', `${c.amanecer.slice(11, 16)} a ${c.atardecer.slice(11, 16)}`, `Viento de ${Math.round(c.actual.wind_speed_10m)} km/h. ${faseLuna(new Date())}.`) : vacio('No se pudo consultar el clima.'),
         ...(sismos?.length ? sismos.slice(0, 1).map(q => ir_a('#hoy/sismos', lugarSismo(q.lugar), q.magnitud.toFixed(1), `Sismo ${haceTexto(q.hora)}`)) : [ir_a('#hoy/sismos', 'Sismos', sismos ? 'Ninguno' : 'Sin dato')]),
         h('h2', {}, 'En casa'),
+        datos['platica/uso']?.aviso && ir_a('#jarvis/uso', 'Gasto de JARVIS', resumenUso(datos['platica/uso']).replace(' este mes', ''), datos['platica/uso'].aviso, 'vencido'),
         sistema ? ir_a('#servidor', 'Servidor', caidos().length ? 'Con fallas' : 'Bien', caidos().length ? `Detenido: ${caidos().join(', ')}` : `Memoria ${pct(m.total - m.disponible, m.total)}, disco ${pct(d.usado, d.total)}`, caidos().length ? 'vencido' : '') : ir_a('#servidor', 'Servidor', 'Sin dato'),
         luz && aparato(enArea('cuarto').find(a => a.luz)),
         leyendo.length > 0 && ir_a('#libros', leyendo[0].titulo, null, leyendo.length > 1 ? `Leyendo, y ${leyendo.length - 1} más` : 'Leyendo'),
@@ -84,7 +87,7 @@ function hojaHoy() {
   ];
 }
 const SECCIONES = [
-  { id: 'hoy', nombre: 'Hoy', usa: ['info', 'pendientes', 'recordatorios'], extra: ['sistema', 'luz', 'notas', 'libros'], icono: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>', sub: () => [
+  { id: 'hoy', nombre: 'Hoy', usa: ['info', 'pendientes', 'recordatorios'], extra: ['sistema', 'luz', 'notas', 'libros', 'platica/uso'], icono: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>', sub: () => [
     { id: 'resumen', nombre: 'Resumen', titulo: 'Hoy', ancho: true, vistaDe: 'nada', resumen: () => [hechos('recordatorios') && plural(hechos('recordatorios'), 'recordatorio', 'recordatorios'), hechos('pendientes') && plural(hechos('pendientes'), 'pendiente', 'pendientes')].filter(Boolean).join(' y ') || 'Todo al día', hoja: hojaHoy },
     { id: 'cielo', nombre: 'Cielo', forma: 'cielo', resumen: () => clima() ? CLIMA[clima().actual.weather_code] ?? 'Clima' : 'No se pudo consultar el clima',
       hoja() { const c = clima(); return [c && h('div', { class: 'cifras' }, cifra(`${Math.round(c.actual.temperature_2m)}°`, 'Ahora'), cifra(`${Math.round(c.max)}°`, 'Máxima'), cifra(`${Math.round(c.min)}°`, 'Mínima')),
@@ -106,6 +109,10 @@ const SECCIONES = [
   { id: 'casa', nombre: 'Casa', usa: ['luz'], icono: '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>', sub: () => [
     { id: 'toda', nombre: 'Toda', titulo: 'Casa', forma: () => formaCasa('toda', datos.luz.encendida), vistaDe: 'casa', resumen: () => `${datos.luz.encendida ? 'Una luz encendida' : 'Todo apagado'}. Elija un área para ver qué hay en ella.`, hoja: () => [] },
     ...AREAS.map(a => ({ id: a.id, nombre: a.nombre, forma: () => formaCasa(a.id, datos.luz.encendida), vistaDe: 'casa', resumen: () => { const n = enArea(a.id).length; return n ? plural(n, 'aparato', 'aparatos') : 'Aún no hay aparatos en esta área'; }, hoja: () => [...enArea(a.id).map(aparato), a.id === 'cuarto' && h('a', { class: 'fila', href: '/cuarto/' }, h('span', {}, 'La foto del cuarto'), h('b', { 'aria-hidden': 'true' }, '›'))] }))] },
+  { id: 'jarvis', nombre: 'JARVIS', usa: ['platica/personalidad', 'recuerdos', 'platica/resumenes', 'platica/uso'], icono: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500"/><path d="M12 3v5.500M4.200 16.500l4.800-2.750M19.800 16.500l-4.800-2.750"/>', sub: () => [
+    { id: 'personalidad', nombre: 'Personalidad', forma: 'jarvis', resumen: () => datos['platica/personalidad'].modos.find(m => m.activo)?.nombre ?? 'A su medida', hoja() { personalidad.pon(datos['platica/personalidad']); return [personalidad.nodo]; } },
+    { id: 'memoria', nombre: 'Memoria', forma: 'jarvis', resumen: () => `${plural(datos.recuerdos.length, 'recuerdo', 'recuerdos')} y ${plural(datos['platica/resumenes'].length, 'resumen', 'resúmenes')}`, hoja() { memoria.pon({ recuerdos: datos.recuerdos, resumenes: datos['platica/resumenes'], perfil: datos['platica/personalidad'].perfil }); return [memoria.nodo]; } },
+    { id: 'uso', nombre: 'Uso', forma: 'jarvis', resumen: () => resumenUso(datos['platica/uso']), hoja: () => hojaUso(datos['platica/uso'], releer) }] },
 ];
 const N = SECCIONES.length, SERVIDOR = SECCIONES.find(s => s.id === 'servidor');
 
@@ -191,7 +198,7 @@ const metaVista = () => {
   if (modo === 'casa') Object.assign(v, { inc: .74, gira: .42, vaiven: .1 }); else if (modo === 'mapa') Object.assign(v, { inc: .85, gira: 0, vaiven: .22 });
   if (modo === 'platica') {
     Object.assign(v, { inc: .12, gira: 0, vaiven: .5 });
-    if (platica.hay() || !$('#memoria').hidden) return { ...v, ...(movil ? { x: 46, y: 84, escala: 19, alfa: .16 } : { x: W * .47 + 30, y: $('#platica header').offsetTop + $('#platica').offsetTop + 32, escala: 29, alfa: .2 }) };
+    if (platica.hay()) return { ...v, ...(movil ? { x: 46, y: 84, escala: 19, alfa: .16 } : { x: W * .47 + 30, y: $('#platica header').offsetTop + $('#platica').offsetTop + 32, escala: 29, alfa: .2 }) };
     return { ...v, x: movil ? W / 2 : W * .68, y: H * (movil ? .5 : .56), escala: Math.min(H * .19, W * .3), alfa: .9 };
   }
   if (modo === 'nada') return { ...v, x: W * .865, y: H * .5, escala: W * .09, alfa: 0 };
@@ -348,7 +355,7 @@ let platicando = false, propia = false;
 const platica = crearPlatica({
   pinta() { if (platicando) { document.body.classList.toggle('con-mensajes', platica.hay()); pintar(); } ajustarRenglones(); },
   cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true, adjuntos: true,
-  textos: { escribe: 'Pregúntele a JARVIS', archivo: '¿Qué quiere saber?', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
+  textos: { escribe: 'Pregúntele a JARVIS', archivo: '¿Qué quiere saber?', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en JARVIS › Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
 });
 function ajustarRenglones() { platica.inp.style.height = 'auto'; platica.inp.style.height = `${Math.min(platica.inp.scrollHeight, 180)}px`; }
 /** `gira`: se sale porque se giró el círculo, y entonces él escribe la dirección. */
@@ -356,25 +363,17 @@ function verPlatica(si, gira) {
   if (platicando === si) return;
   platicando = si; document.body.classList.toggle('platicando', si); $('#platica').hidden = !si; $('#hoja').inert = si;
   if (si) { document.body.classList.toggle('con-mensajes', platica.hay()); platica.alUltimo(); }
-  else { verMemoria(false); propia = false; if (!gira) pintar(true); }
+  else { propia = false; if (!gira) pintar(true); }
   if (si) pintar();
 }
 function abrirPlatica() { if (platicando) return; history.pushState(null, '', '#platica'); propia = true; verPlatica(true); }
 function cerrarPlatica() { platica.inp.blur(); if (propia) history.back(); else { verPlatica(false); ruta(); } }
-async function verMemoria(si) {
-  const m = $('#memoria'); m.hidden = !si; platica.nodos[1].hidden = si; botonMemoria.setAttribute('aria-expanded', String(si)); document.body.classList.toggle('en-memoria', si);
-  if (platicando) pintar();
-  if (!si) return m.replaceChildren();
-  const llena = async () => { try { m.replaceChildren(...await memoria(llena)); } catch (e) { m.replaceChildren(vacio(`No se pudo leer la memoria. ${e.message}`)); } };
-  m.replaceChildren(vacio('Cargando')); llena();
-}
-const botonMemoria = h('button', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'memoria', onclick: () => verMemoria($('#memoria').hidden) }, 'Memoria');
-$('#opciones').append(botonMemoria, platica.nodos[0], h('button', { type: 'button', onclick: cerrarPlatica }, 'Cerrar'));
+$('#opciones').append(h('a', { href: '#jarvis/memoria' }, 'Memoria'), platica.nodos[0], h('button', { type: 'button', onclick: cerrarPlatica }, 'Cerrar'));
 $('#platica').append(platica.nodos[1], platica.nodos[2]); $('#platicar').append(platica.nodos[3]);
 platica.nodos[3].lastChild.setAttribute('aria-label', 'Enviar'); platica.nodos[3].lastChild.innerHTML = svg('<path d="M5 12h14M13 6l6 6-6 6"/>');
 platica.inp.addEventListener('click', abrirPlatica); platica.inp.addEventListener('input', () => { abrirPlatica(); ajustarRenglones(); });
 for (const e of ['drop', 'change']) platica.nodos[3].addEventListener(e, x => { if (x.target.type === 'file' || e === 'drop') abrirPlatica(); }, true);   // al adjuntar también se abre
-platica.nodos[3].addEventListener('submit', () => { abrirPlatica(); if (!$('#memoria').hidden) verMemoria(false); }, true);
+platica.nodos[3].addEventListener('submit', abrirPlatica, true);
 const vv = window.visualViewport, teclado = () => document.documentElement.style.setProperty('--teclado', `${vv.scale > 1.01 ? 0 : Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
 vv?.addEventListener('resize', teclado); vv?.addEventListener('scroll', teclado);
 new ResizeObserver(() => document.documentElement.style.setProperty('--crece', `${Math.max(0, $('#platicar').offsetHeight - 58)}px`)).observe($('#platicar'));   // la plática sube si la barra crece

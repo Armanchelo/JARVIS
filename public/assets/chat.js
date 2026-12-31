@@ -86,7 +86,7 @@ export async function preguntar(platica, mensajes, buscar, signal) {
   const r = await api('POST', '/platica', {
     mensajes: mensajes.slice(-200).map(m => ({ role: m.role, content: conAdjunto(m), eventos: eventosDe(m), voz: m.voz })), platica, buscar, ...posicion,
   }, signal);
-  return { role: 'assistant', content: r.texto, buscar, fuentes: r.fuentes, citadas: r.citadas, busquedas: r.busquedas, acciones: r.acciones, con_archivos: r.con_archivos };
+  return { role: 'assistant', content: r.texto, buscar, fuentes: r.fuentes, citadas: r.citadas, busquedas: r.busquedas, acciones: r.acciones, con_archivos: r.con_archivos, aviso: r.aviso };
 }
 
 /** Manda la plática a resumir. `keepalive` deja que termine aunque se cierre la página (máximo 64 KB). */

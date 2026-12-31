@@ -114,7 +114,7 @@ JARVIS/
 | `house.js` | La maqueta de la casa: áreas, muebles y aparatos |
 | `gauges.js` | Las carátulas y gráficas del servidor |
 | `editor.js` | El cuadro para agregar, cambiar y borrar |
-| `memory.js` | La memoria de la plática |
+| `jarvis.js` | La sección JARVIS: personalidad, memoria y uso |
 | `mexico.js` | El contorno de México para el mapa de sismos |
 
 ### Lo que se comparte, `public/assets/`

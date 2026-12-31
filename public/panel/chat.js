@@ -79,7 +79,7 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
     avisar(''); pintar();
     try {
       const r = await preguntar(id, mensajes, conBusqueda, AbortSignal.timeout(ESPERA));
-      mensajes.push(r);
+      mensajes.push(r); avisar(r.aviso ?? '');
       if (r.acciones.length) cambio();
     } catch (err) {                                                            // sin respuesta no cuenta: el texto vuelve para reintentar
       mensajes.pop(); inp.value = texto; manual = eraManual; dictado = voz; if (archivo) adjunto.poner({ nombre: archivo, ruta: archivo });

@@ -416,9 +416,32 @@ async def uso_platica() -> dict:
               for u in usos]
     usd = None if None in costos else sum(costos)
     cambio = await _con_cache("cambio", 60 * 60, _cambio)
+    mxn = usd * cambio["usd_mxn"] if cambio and usd is not None else None
+    tope = float(ajuste("tope_mes") or 0) or None
     return {**{k: sum(u[k] for u in usos) for k in ("entrada", "salida", "peticiones")},
             "herramientas": sum(u["herramientas"] + u["busquedas"] for u in usos), "usd": usd,
-            "mxn": usd * cambio["usd_mxn"] if cambio and usd is not None else None}
+            "mxn": mxn, "tope": tope, "aviso": _aviso_gasto(mxn, tope)}
+
+
+def _aviso_gasto(mxn: float | None, tope: float | None) -> str | None:
+    if mxn is None or tope is None or mxn < .8 * tope:
+        return None
+    return f"{'Ya se alcanzó el' if mxn >= tope else 'Ya se gastó más del 80 % del'} tope de ${tope:,.0f} de este mes."
+
+
+async def _aviso_vigente() -> str | None:
+    return (await uso_platica())["aviso"] if ajuste("tope_mes") else None  # sin tope no hace falta el dólar
+
+
+class Tope(BaseModel):
+    pesos: float | None = Field(gt=0, le=1_000_000)
+
+
+@app.put("/api/ajustes/tope")
+def cambiar_tope(t: Tope) -> dict:
+    """Solo avisa: JARVIS sigue contestando. Null lo quita."""
+    guardar_ajuste("tope_mes", str(t.pesos or ""))
+    return {"tope": t.pesos}
 
 
 def _anotar_uso(uso: dict) -> None:
@@ -434,6 +457,7 @@ async def platicar(p: Platica) -> dict:
     if p.mensajes[-1].role != "user":
         raise HTTPException(422, "El último mensaje debe ser del usuario.")
     candado = con_archivos(p.platica)
+    antes = await _aviso_vigente()
     try:
         r = await chat.responder(client, [m.model_dump() for m in p.mensajes], p.buscar,
                                     tools.DE_LECTURA if candado else tools.DEFINICIONES, functools.partial(
@@ -447,8 +471,10 @@ async def platicar(p: Platica) -> dict:
     _anotar_uso(uso)
     if r["texto"] is None:
         raise HTTPException(502, "El modelo no alcanzó a contestar. Intente de nuevo.")
+    aviso = await _aviso_vigente()
     return {"texto": r["texto"], "fuentes": r["fuentes"], "citadas": r["citadas"], "busquedas": uso["busquedas"],
-            "acciones": r["acciones"], "con_archivos": con_archivos(p.platica)}
+            "acciones": r["acciones"], "con_archivos": con_archivos(p.platica),
+            "aviso": aviso if aviso != antes else None}  # solo al cruzar el 80 o el 100 %
 
 
 # ------------------------------------------------------------------------- Voz
@@ -700,7 +726,11 @@ def perillas() -> dict[str, int]:
 
 @app.get("/api/platica/perillas")
 def listar_perillas() -> list[dict]:
-    return [{"id": k, "valor": v, "significa": chat.instruccion(k, v)} for k, v in perillas().items()]
+    """Con los niveles que se pueden elegir; la iniciativa es fija y no los trae."""
+    return [{"id": k, "valor": v, "significa": chat.instruccion(k, v)}
+            | ({"nivel": chat.nivel(k, v), "niveles": [{"nombre": n, "ejemplo": e, "valor": tope} for (n, e), (tope, _)
+                                                       in zip(chat.NIVELES[k], chat.RANGOS[k])]} if k in chat.NIVELES else {})
+            for k, v in perillas().items()]
 
 
 @app.put("/api/platica/perillas/{id_}")
@@ -711,10 +741,25 @@ def cambiar_perilla(id_: Literal["sarcasmo", "franqueza", "formalidad", "breveda
     return next(x for x in listar_perillas() if x["id"] == id_)
 
 
+def _modos() -> list[dict]:
+    p = perillas()
+    return [{"id": k, "nombre": nombre, "activo": all(chat.nivel(x, p[x]) == chat.nivel(x, v) for x, v in valores.items())}
+            for k, (nombre, valores) in chat.MODOS.items()]
+
+
+@app.put("/api/platica/modo/{id_}")
+def cambiar_modo(id_: Literal["mayordomo", "al-grano", "critico"]) -> list[dict]:
+    """Mueve las cinco perillas a la vez."""
+    with closing(db()) as con, con:
+        con.executemany("INSERT OR REPLACE INTO ajustes (clave, valor) VALUES (?, ?)",
+                        [(f"perilla_{k}", str(v)) for k, v in chat.MODOS[id_][1].items()])
+    return _modos()
+
+
 @app.get("/api/platica/personalidad")
 def ver_personalidad() -> dict:
-    """El perfil tal como lo recibe el modelo y las perillas con lo que significa su valor."""
-    return {"perfil": chat.leer_perfil(), "perillas": listar_perillas()}
+    """El perfil tal como lo recibe el modelo, las perillas con lo que significa su valor y los modos."""
+    return {"perfil": chat.leer_perfil(), "perillas": listar_perillas(), "modos": _modos()}
 
 
 class PorResumir(BaseModel):

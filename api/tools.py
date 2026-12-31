@@ -104,6 +104,7 @@ SECCIONES = {
     "libros": ("Libros", {"leyendo": "Leyendo", "por-leer": "Por leer", "leido": "Leídos", "abandonado": "Abandonados"}),
     "casa": ("Casa", {"toda": "Toda", "cuarto": "Cuarto", "comedor": "Comedor", "cocina": "Cocina", "bano": "Baño",
                       "sala": "Sala"}),
+    "jarvis": ("JARVIS", {"personalidad": "Personalidad", "memoria": "Memoria", "uso": "Uso"}),
 }
 
 

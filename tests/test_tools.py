@@ -232,6 +232,22 @@ async def memoria():
         assert [p["valor"] for p in r["perillas"]] == list(chat.PERILLAS.values()) and "perfil" in r
 
     # Perillas: se guardan, llegan al prompt, se deshacen; la iniciativa no se mueve.
+    # Cada nivel de la página guarda un valor que da ese mismo comportamiento, y los modos son de verdad distintos.
+    for k, niveles in chat.NIVELES.items():
+        assert len(niveles) == len(chat.RANGOS[k])
+        assert [chat.nivel(k, tope) for tope, _ in chat.RANGOS[k]] == list(range(len(niveles))), k
+    for id_, (_, valores) in chat.MODOS.items():
+        assert set(valores) == set(chat.NIVELES)
+        assert [m["id"] for m in app.cambiar_modo(id_) if m["activo"]] == [id_]
+    app.cambiar_modo("mayordomo")
+    assert app.perillas() == chat.PERILLAS
+    # El tope solo avisa, y solo si hay tope.
+    assert app._aviso_gasto(500, None) is None and app._aviso_gasto(None, 100) is None and app._aviso_gasto(79, 100) is None
+    assert "80 %" in app._aviso_gasto(80, 100) and "alcanzó" in app._aviso_gasto(100, 100)
+    assert app.cambiar_tope(app.Tope(pesos=50)) == {"tope": 50} and app.ajuste("tope_mes") == "50.0"
+    app.cambiar_tope(app.Tope(pesos=None))
+    assert await app._aviso_vigente() is None
+
     r, a = await ejecutar("cambiar_perilla", '{"perilla": "sarcasmo", "direccion": "bajar"}')
     assert app.perillas()["sarcasmo"] == 24 and "no se notará" not in a["texto"]
     _, p = await platicar([dice("ok")], perillas=app.perillas())

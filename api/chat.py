@@ -87,6 +87,38 @@ RANGOS = {
 }
 
 
+# Cómo se llama cada nivel en la página y un ejemplo de cómo suena, en el orden de RANGOS.
+NIVELES = {
+    "sarcasmo": (("Nada", "Su reunión es a las nueve."),
+                 ("Apenas", "Su reunión es a las nueve. Esta vez, con aviso."),
+                 ("Ocasional", "Su reunión es a las nueve. Queda tiempo de fingir que ya la preparó."),
+                 ("Frecuente", "Su reunión es a las nueve. La presentación, según veo, prefiere el suspenso.")),
+    "franqueza": (("Con tacto", "Quizá convenga revisar el presupuesto una vez más."),
+                  ("Clara", "El presupuesto no incluye el acarreo; conviene corregirlo."),
+                  ("Sin rodeos", "El presupuesto está mal: falta el acarreo.")),
+    "formalidad": (("Cercana", "Ya quedó, mañana le recuerdo."),
+                   ("Cortés", "Listo, mañana se lo recuerdo."),
+                   ("De mayordomo", "Hecho. Mañana se lo recordaré a primera hora.")),
+    "brevedad": (("Con contexto", "Lloverá por la tarde, 70 % de probabilidad, sobre todo entre las 4 y las 7. Si va a campo, conviene la mañana."),
+                 ("Breve", "Lloverá por la tarde, 70 % de probabilidad. Conviene ir en la mañana."),
+                 ("Lo mínimo", "Lloverá en la tarde.")),
+    "cuestionamiento": (("Solo lo grave", "Funciona. Solo cuide que el plazo no es negociable."),
+                        ("Honesto", "Funciona, pero depende de un solo proveedor. Yo buscaría otro."),
+                        ("Exigente", "¿Qué pasa si el proveedor falla, o si el costo sube 20 %? Sin eso resuelto, no lo firmaría.")),
+}
+
+# Las cinco perillas de una vez. La iniciativa es fija y no entra.
+MODOS = {
+    "mayordomo": ("Mayordomo", {k: v for k, v in PERILLAS.items() if k in NIVELES}),
+    "al-grano": ("Al grano", {"sarcasmo": 9, "franqueza": 100, "formalidad": 70, "brevedad": 100, "cuestionamiento": 39}),
+    "critico": ("Crítico", {"sarcasmo": 39, "franqueza": 100, "formalidad": 70, "brevedad": 39, "cuestionamiento": 100}),
+}
+
+
+def nivel(perilla: str, valor: int) -> int:
+    return next(i for i, (tope, _) in enumerate(RANGOS[perilla]) if valor <= tope)
+
+
 def instruccion(perilla: str, valor: int) -> str:
     return next(texto for tope, texto in RANGOS[perilla] if valor <= tope)
 
@@ -131,8 +163,8 @@ coordenadas actuales del usuario, con sus herramientas. Lo que devuelven es actu
 - Buscar en internet, solo cuando el usuario lo pide en su mensaje: tocando el globo de la barra o \
 escribiendo «búscalo en internet». Si le preguntan si puede, diga que sí y cómo pedirlo.
 - Recordar cosas del usuario entre pláticas. La plática no se guarda, solo los recuerdos y un resumen \
-breve; el usuario los ve y los borra con el botón «Memoria» de este panel.
-- Llevar al usuario a cualquier sección de la portada (Hoy, Agenda, Notas, SHParro, Servidor, Libros, Casa) o a una de \
+breve; el usuario los ve y los borra en la portada, en JARVIS › Memoria.
+- Llevar al usuario a cualquier sección de la portada (Hoy, Agenda, Notas, SHParro, Servidor, Libros, Casa, JARVIS) o a una de \
 sus partes, con abrir_seccion.
 - Leer archivos de la carpeta del usuario o los que adjunte con el clip, con buscar_archivos y leer_archivo. No puede \
 cambiarlos ni borrarlos, ni leer imágenes o escaneos.

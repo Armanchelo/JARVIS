@@ -6,7 +6,7 @@ Un solo lugar para ver y configurar a JARVIS. Es una sección más de la portada
 
 | Fase | Resultado | Tamaño |
 |---|---|---|
-| 1 | Sección con Personalidad, Memoria y Uso | Media |
+| 1 (hecha) | Sección con Personalidad, Memoria y Uso | Media |
 | 2 | Sobre mí: editar el perfil desde la página | Chica |
 | 3 | Permisos por tema | Media |
 | 4 | Voz: cómo habla JARVIS | Cuando exista la voz |
@@ -19,23 +19,7 @@ Un solo lugar para ver y configurar a JARVIS. Es una sección más de la portada
 
 ## Fase 1. Personalidad, Memoria y Uso
 
-**Personalidad.** Los valores van de 0 a 100, pero cada perilla solo tiene 3 o 4 comportamientos distintos (`RANGOS` en `chat.py`). La página muestra esos niveles, con una frase de ejemplo escrita a mano; verla no gasta modelo.
-
-| Perilla | Niveles |
-|---|---|
-| Sarcasmo | Nada, apenas, ocasional, frecuente |
-| Franqueza | Con tacto, clara, sin rodeos |
-| Formalidad | Cercana, cortés, de mayordomo |
-| Brevedad | Con contexto, breve, lo mínimo |
-| Cuestionamiento | Solo lo grave, honesto, exigente |
-
-- Se guarda el valor más alto del nivel, así que no cambia la base de datos. Cambiar una perilla platicando sigue funcionando.
-- Modos que mueven las cinco a la vez: Mayordomo (los valores iniciales), Al grano y Crítico.
-- A la vista, sin control: no inventa datos del dueño, no ironiza con malas noticias, pide confirmación para borrar y no toma la iniciativa.
-
-**Memoria.** Los recuerdos y resúmenes que hoy abre el botón «Memoria», más un buscador. El botón lleva a esta parte.
-
-**Uso.** Gasto del mes, consultas y tope en pesos. Al 80 % y al 100 % aparece un aviso en la portada y en el panel. El tope inicia vacío: sin él, no avisa.
+Hecha el 30 dic 2026. Los niveles, sus ejemplos y los modos están en `chat.py` (`NIVELES`, `MODOS`); se guarda el valor más alto de cada nivel. La página está en `public/home/jarvis.js`. El botón «Memoria» de la plática lleva a esta sección. El tope avisa en Hoy mientras dure el mes, y en la plática solo al cruzar el 80 y el 100 %. La portada anterior (`/cuarto/`) conserva su vista de memoria.
 
 ## Fase 2. Sobre mí
 
