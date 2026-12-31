@@ -203,13 +203,21 @@ const metaVista = () => {
     if (platica.hay()) return { ...v, ...(movil ? { x: 46, y: 84, escala: 19, alfa: .16 } : { x: W * .47 + 30, y: $('#platica header').offsetTop + $('#platica').offsetTop + 32, escala: 29, alfa: .2 }) };
     return { ...v, x: movil ? W / 2 : W * .68, y: H * (movil ? .5 : .56), escala: Math.min(H * .19, W * .3), alfa: .9 };
   }
-  if (modo === 'nada') return { ...v, x: W * .865, y: H * .5, escala: W * .09, alfa: 0 };
+  if (modo === 'nada' || seccion()?.falla && !listo(seccion())) return { ...v, x: W * .865, y: H * .5, escala: W * .09, alfa: 0 };
   const dentro = pisado && pisado !== 'toda';
-  if (movil) return { ...v, ...(modo === 'casa' ? { x: W * .5, y: H * (dentro ? .54 : .475), escala: Math.min(W * .3, H * .132) * (dentro ? .8 : 1), alfa: .45 } : modo === 'grande' ? { x: W / 2, y: H * .41, escala: Math.min(W * .3, H * .125), alfa: .95 } : { x: W * .8, y: H * (modo === 'ancho' ? .135 : .15), escala: modo === 'ancho' ? 54 : 74, alfa: .55 }) };
+  if (movil && (modo === 'casa' || modo === 'grande')) {                       // en el hueco que deja el texto: Safari quita hasta 150 px de alto
+    const borde = q => $(q).getBoundingClientRect(), casa = modo === 'casa';
+    const desde = borde(casa ? '#contenido' : '#hoja > header').bottom, hueco = (casa ? borde('#hoja').bottom : borde('#contenido').top) - desde;
+    return { ...v, x: W / 2, y: desde + hueco * .5, escala: Math.max(1, Math.min(W * .3, hueco * (casa ? .4 : .38))), alfa: hueco < 50 ? 0 : casa ? .45 : .95 };
+  }
+  if (movil) return { ...v, x: W * .8, y: H * (modo === 'ancho' ? .135 : .15), escala: modo === 'ancho' ? 54 : 74, alfa: .55 };
   if (modo === 'ancho' && W < 1600) return { ...v, x: W * .87, y: H * .19, escala: Math.min(H * .115, W * .07), alfa: .85 };
   return { ...v, ...(modo === 'casa' ? { x: eje(), y: H * (dentro ? .48 : .5), escala: Math.min(H * .27, W * .148) * (dentro ? .9 : 1), alfa: .5 } : modo === 'ancho' ? { x: W * .865, y: H * .29, escala: Math.min(H * .17, W * .092), alfa: .85 } : { x: W * .865, y: H * .48, escala: Math.min(H * .24, W * (modo === 'grande' ? .105 : .092)), alfa: modo === 'grande' ? 1 : .85 }) };
 };
 const vista = { x: 0, y: 0, escala: 1, alfa: 0, inc: .3, gira: 0, vaiven: .55, meta: null, giro: 0, patada: 0, mx: 0, my: 0 };
+
+const acomodo = new ResizeObserver(() => { if (movil) vista.meta = metaVista(); });   // el título se descifra y el texto llega después
+acomodo.observe($('#hoja > header')); acomodo.observe($('#contenido'));
 
 function armarSub() {                                                          // los botones del segundo círculo
   const s = seccion(), nuevas = s.sub && listo(s) ? s.sub() : [];
@@ -352,7 +360,7 @@ const maqueta = crearMaqueta($('#maqueta'));
 try { fondo = crearFondo($('#fondo')); nube = crearNube($('#nube'), innerWidth < 900 ? 14000 : 26000); } catch (e) { console.error(e); }                    // sin WebGL la portada sirve igual
 $('#nube').addEventListener('webglcontextlost', () => { nube = null; });
 
-// ---------------------------------------------------------------- Plática: la barra de abajo siempre está; al usarla, la hoja le deja su lugar
+// ---------------------------------------------------------------- Plática: la barra de abajo siempre está (en el teléfono, un botón la abre); al usarla, la hoja le deja su lugar
 let platicando = false, propia = false;
 const platica = crearPlatica({
   pinta() { if (platicando) { document.body.classList.toggle('con-mensajes', platica.hay()); pintar(); } ajustarRenglones(); },
@@ -364,7 +372,7 @@ function ajustarRenglones() { platica.inp.style.height = 'auto'; platica.inp.sty
 function verPlatica(si, gira) {
   if (platicando === si) return;
   platicando = si; document.body.classList.toggle('platicando', si); $('#platica').hidden = !si; $('#hoja').inert = si;
-  if (si) { document.body.classList.toggle('con-mensajes', platica.hay()); platica.alUltimo(); }
+  if (si) { document.body.classList.toggle('con-mensajes', platica.hay()); ajustarRenglones(); platica.alUltimo(); }
   else { propia = false; if (!gira) pintar(true); }
   if (si) pintar();
 }
@@ -373,6 +381,7 @@ function cerrarPlatica() { platica.inp.blur(); if (propia) history.back(); else 
 $('#opciones').append(h('a', { href: '#jarvis/memoria' }, 'Memoria'), platica.nodos[0], h('button', { type: 'button', onclick: cerrarPlatica }, 'Cerrar'));
 $('#platica').append(platica.nodos[1], platica.nodos[2]); $('#platicar').append(platica.nodos[3]);
 platica.nodos[3].lastChild.setAttribute('aria-label', 'Enviar'); platica.nodos[3].lastChild.innerHTML = svg('<path d="M5 12h14M13 6l6 6-6 6"/>');
+$('#hablar').onclick = () => { abrirPlatica(); platica.inp.focus(); };           // en el mismo toque: si no, el iPhone no saca el teclado
 platica.inp.addEventListener('click', abrirPlatica); platica.inp.addEventListener('input', () => { abrirPlatica(); ajustarRenglones(); });
 for (const e of ['drop', 'change']) platica.nodos[3].addEventListener(e, x => { if (x.target.type === 'file' || e === 'drop') abrirPlatica(); }, true);   // al adjuntar también se abre
 platica.nodos[3].addEventListener('submit', abrirPlatica, true);
