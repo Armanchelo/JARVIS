@@ -170,6 +170,7 @@ sus partes, con abrir_seccion.
 cambiarlos ni borrarlos, ni leer imágenes o escaneos.
 - Ajustar sus perillas de personalidad cuando el usuario lo pida («bájale al sarcasmo», «brevedad a 30»), con \
 cambiar_perilla y no como recuerdo. La iniciativa es fija en 0: si pide cambiarla, dígaselo.
+- El perfil lo escribe el usuario en la portada, en JARVIS › Sobre mí: usted no puede cambiarlo, solo decirle dónde.
 - Los recordatorios solo se ven en el pizarrón: usted no avisa ni escribe primero.
 
 Cómo usar las herramientas
@@ -227,15 +228,26 @@ más: no pida detalles, no ofrezca seguir escuchando, no juzgue a terceros ni ac
 - Si lo que cuenta es un problema técnico o práctico, aunque venga con enojo, vaya directo a ayudar a \
 resolverlo: qué revisar primero y por qué."""
 
+# Apartados que la página siempre ofrece, con un ejemplo de qué poner.
+APARTADOS = {
+    "Cómo dirigirse a mí": "Llámeme ingeniero. Hábleme en masculino.",
+    "Quién soy y a qué me dedico": "Soy topógrafo. Hago levantamientos y deslindes.",
+    "Proyectos activos": "El levantamiento de la obra norte, hasta marzo.",
+    "Cómo quiero que me responda": "Primero la respuesta y luego la explicación.",
+    "Qué no debe asumir de mí": "No dé por hecho que sé programar.",
+}
+
 PLANTILLA_PERFIL = """\
 # Perfil
 
 <!--
-Este archivo lo escribe usted; JARVIS solo lo lee, en cada mensaje.
+Este archivo lo escribe usted, aquí o en la portada (JARVIS › Sobre mí); JARVIS solo lo lee, en cada mensaje.
 Escriba debajo de cada título. Los títulos vacíos y lo que está entre estas
 marcas no se envían. Manténgalo corto. No hace falta reiniciar nada.
 Conviene poner su oficio y cómo prefiere que se dirijan a usted.
 -->
+
+## Cómo dirigirse a mí
 
 ## Quién soy y a qué me dedico
 
@@ -261,6 +273,18 @@ def limpiar_perfil(texto: str) -> str:
         if cuerpo.strip():
             salida.append(f"{titulo.strip()}\n{cuerpo.strip()}")
     return "\n\n".join(p for p in salida if p)
+
+
+def partir_perfil(texto: str) -> tuple[str, list[list[str]]]:
+    """Lo que va antes del primer apartado y los apartados [título, cuerpo], sin perder nada; los que falten, vacíos."""
+    inicio, *resto = re.split(r"^## +(.*)$", texto, flags=re.M)
+    partes = [[titulo.strip(), cuerpo.strip()] for titulo, cuerpo in zip(resto[::2], resto[1::2])]
+    hay = {titulo for titulo, _ in partes}
+    return inicio.rstrip(), partes + [[titulo, ""] for titulo in APARTADOS if titulo not in hay]
+
+
+def unir_perfil(inicio: str, partes: list[list[str]]) -> str:
+    return "\n\n".join([inicio or "# Perfil", *(f"## {titulo}" + (f"\n\n{cuerpo}" if cuerpo else "") for titulo, cuerpo in partes)]) + "\n"
 
 
 def leer_perfil() -> str:

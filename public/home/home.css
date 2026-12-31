@@ -84,7 +84,7 @@ body:not(.movil).en-casa #contenido { display: flex; justify-content: center; ga
 .niveles label:hover span { color: var(--texto); } .niveles :checked + span, .niveles label:hover :checked + span { background: var(--cian); color: #021523; font-weight: 650; } .niveles :focus-visible + span { outline: 2px solid var(--ambar); outline-offset: 2px; }
 .ejemplo { margin-top: 6px; font-size: 16px; color: var(--medio); }
 .memoria input { width: 100%; height: 50px; padding: 0 18px; border: 1px solid var(--grado); border-radius: 25px; background: none; color: var(--texto); font: inherit; } .memoria input:focus { outline: 0; border-color: var(--cian); } .memoria h2 { margin-top: 24px; }
-.memoria summary { cursor: pointer; padding: 18px 0; color: var(--medio); }
+.sobre-mi summary { cursor: pointer; padding: 18px 0; color: var(--medio); } .sobre-mi .portal { padding: 0; } .portal[hidden] { display: none; }
 
 /* Servidor */
 .ancho #contenido { max-width: none; }

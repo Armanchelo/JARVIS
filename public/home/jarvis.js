@@ -1,4 +1,4 @@
-// La sección JARVIS: su personalidad, lo que recuerda entre pláticas y lo que se ha gastado.
+// La sección JARVIS: su personalidad, lo que sabe de usted, lo que recuerda entre pláticas y lo que se ha gastado.
 import { api, h } from '../assets/common.js';
 import { markdown } from '../assets/markdown.js';
 import { editar } from './editor.js';
@@ -38,6 +38,27 @@ export function crearPersonalidad(alCambiar) {
   } };
 }
 
+// ---------------------------------------------------------------- Sobre mí
+export const resumenPerfil = p => { const n = p.apartados.filter(a => a.texto).length; return n ? `${n} de ${p.apartados.length} apartados` : 'Está vacío'; };
+export function crearSobreMi(alCambiar) {
+  const lista = h('div'), falla = h('p', { class: 'falla', role: 'status' }), lee = h('div', { class: 'suyo' });
+  const recuperar = h('button', { type: 'button', class: 'portal', async onclick() {
+    recuperar.disabled = true; falla.textContent = '';
+    try { await api('POST', '/perfil/recuperar', { version: datos.version }); } catch (e) { falla.textContent = `No se pudo recuperar. ${e.message}`; }
+    recuperar.disabled = false; alCambiar();
+  } }, 'Regresar a la versión anterior');
+  const nodo = h('div', { class: 'sobre-mi' }, lista, falla, recuperar, h('details', {}, h('summary', {}, 'Ver cómo lo lee JARVIS'), lee));
+  let datos = null;
+  const cambiar = (a, n) => { const { version } = datos; editar({ titulo: a.titulo, valores: a, campos: [{ id: 'texto', nombre: 'JARVIS lo lee en cada mensaje', tipo: 'largo', renglones: 7, max: 2000, ejemplo: a.ejemplo && `Ejemplo: ${a.ejemplo}` }],
+    async guardar(v) { await api('PUT', `/perfil/apartados/${n}`, { version, texto: v.texto }); alCambiar(); } }); };
+  return { nodo, pon(d) {
+    if (d.version === datos?.version && d.hay_anterior === datos.hay_anterior) return;
+    datos = d; recuperar.hidden = !d.hay_anterior;
+    lista.replaceChildren(...d.apartados.map((a, n) => h('button', { class: 'nota', onclick: () => cambiar(a, n) }, h('span', {}, a.titulo), h('span', { class: 'mas' }, a.texto || 'Sin escribir'))));
+    lee.replaceChildren(d.como_lo_lee ? markdown(d.como_lo_lee) : vacio('Nada: está vacío.'));
+  } };
+}
+
 // ---------------------------------------------------------------- Memoria
 const fila = (texto, nota, alTocar) => h('button', { class: 'fila', onclick: alTocar }, h('span', {}, texto, h('small', {}, nota)), h('b', { 'aria-hidden': 'true' }, '›'));
 function cambiarRecuerdo(r, alCambiar) {
@@ -59,8 +80,7 @@ export function crearMemoria(alCambiar) {
     const parte = (titulo, filas, nada) => [h('h2', {}, titulo), ...(filas.length ? filas : [vacio(palabras.length ? 'Nada coincide.' : nada)])];
     lista.replaceChildren(
       ...parte('Recuerdos', datos.recuerdos.filter(r => va(`${r.texto} ${CATEGORIAS[r.categoria]} ${r.etiquetas}`)).map(r => fila(r.texto, notaDe(r), () => cambiarRecuerdo(r, alCambiar))), 'Todavía no hay nada guardado.'),
-      ...parte('Resúmenes de pláticas', datos.resumenes.filter(r => va(r.texto)).map(r => fila(r.texto, dia(r.actualizado), () => verResumen(r, alCambiar))), 'Todavía no hay resúmenes. Duran 30 días.'),
-      h('details', {}, h('summary', {}, 'Ver perfil'), h('div', { class: 'suyo' }, datos.perfil ? markdown(datos.perfil) : 'Está vacío.'), vacio('Lo escribe usted en data/profile.md; JARVIS solo lo lee.')));
+      ...parte('Resúmenes de pláticas', datos.resumenes.filter(r => va(r.texto)).map(r => fila(r.texto, dia(r.actualizado), () => verResumen(r, alCambiar))), 'Todavía no hay resúmenes. Duran 30 días.'));
   }
   return { nodo, pon(d) { const ahora = JSON.stringify(d); if (ahora === visto) return; visto = ahora; datos = d; llenar(); } };
 }

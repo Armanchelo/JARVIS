@@ -17,6 +17,7 @@ Las claves de servicios externos van en api/.env (ver .env.example).
 import asyncio
 import functools
 import gzip
+import hashlib
 import html
 import io
 import json
@@ -760,6 +761,81 @@ def cambiar_modo(id_: Literal["mayordomo", "al-grano", "critico"]) -> list[dict]
 def ver_personalidad() -> dict:
     """El perfil tal como lo recibe el modelo, las perillas con lo que significa su valor y los modos."""
     return {"perfil": chat.leer_perfil(), "perillas": listar_perillas(), "modos": _modos()}
+
+
+# ---------------------------------------------------------------------- Perfil
+
+_perfil = threading.Lock()
+
+
+def _perfil_crudo() -> tuple[str, str]:
+    """El archivo tal cual y su versión, para saber si alguien lo cambió mientras se editaba."""
+    try:
+        texto = chat.PERFIL_PATH.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        texto = ""
+    return texto, hashlib.sha256(texto.encode()).hexdigest()[:16]
+
+
+def _perfil_anterior() -> Path:
+    return chat.PERFIL_PATH.with_name("profile-previous.md")
+
+
+def _guardar_perfil(nuevo: str, actual: str) -> None:
+    """Primero deja a salvo la versión actual y luego la cambia, sin que el archivo quede a medias."""
+    for destino, texto in ((_perfil_anterior(), actual), (chat.PERFIL_PATH, nuevo)):
+        temporal = destino.with_suffix(".tmp")
+        temporal.write_text(texto, encoding="utf-8")
+        os.replace(temporal, destino)
+
+
+class CambioPerfil(BaseModel):
+    version: str
+    texto: str = Field("", max_length=2000)
+
+
+def _exigir_version(version: str, pedida: str) -> None:
+    if version != pedida:
+        raise HTTPException(409, "El perfil cambió mientras lo editaba. Copie su texto, cierre y vuelva a abrirlo.")
+
+
+@app.get("/api/perfil")
+def ver_perfil() -> dict:
+    """El perfil por apartados. `como_lo_lee` es lo que recibe el modelo."""
+    texto, version = _perfil_crudo()
+    return {"version": version, "hay_anterior": _perfil_anterior().exists(), "como_lo_lee": chat.limpiar_perfil(texto),
+            "apartados": [{"titulo": t, "texto": c, "ejemplo": chat.APARTADOS.get(t, "")} for t, c in chat.partir_perfil(texto)[1]]}
+
+
+@app.put("/api/perfil/apartados/{n}")
+def cambiar_perfil(n: int, c: CambioPerfil) -> dict:
+    """Cambia solo ese apartado; `n` es su lugar en la lista de esa versión."""
+    with _perfil:
+        texto, version = _perfil_crudo()
+        _exigir_version(version, c.version)
+        inicio, partes = chat.partir_perfil(texto)
+        if not 0 <= n < len(partes):
+            raise HTTPException(404, "No existe ese apartado.")
+        # Un título dentro del texto partiría el apartado en dos: se baja de nivel.
+        nuevo = re.sub(r"^#{1,2}(?= )", "###", c.texto.replace("\r\n", "\n"), flags=re.M).strip()
+        if nuevo != partes[n][1]:
+            partes[n][1] = nuevo
+            _guardar_perfil(chat.unir_perfil(inicio, partes), texto)
+    return ver_perfil()
+
+
+@app.post("/api/perfil/recuperar")
+def recuperar_perfil(c: CambioPerfil) -> dict:
+    """Regresa a la versión anterior. La actual queda como anterior, así que repetirlo lo deshace."""
+    with _perfil:
+        texto, version = _perfil_crudo()
+        _exigir_version(version, c.version)
+        try:
+            anterior = _perfil_anterior().read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            raise HTTPException(404, "No hay una versión anterior.")
+        _guardar_perfil(anterior, texto)
+    return ver_perfil()
 
 
 class PorResumir(BaseModel):
