@@ -90,6 +90,7 @@ public class Panel extends Activity {
     fallo = true;
     cargando = false;
     web.stopLoading();
+    sendBroadcast(new Intent("com.tailscale.ipn.CONNECT_VPN").setClassName("com.tailscale.ipn", "com.tailscale.ipn.IPNReceiver"));   // al reiniciar la tablet, Tailscale queda apagado
     verMenu("Sin conexión con JARVIS", motivo + "\nReintento cada " + REINTENTO / 1000 + " segundos.");
     reloj.removeCallbacksAndMessages(null);
     reloj.postDelayed(cargar, REINTENTO);
