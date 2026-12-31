@@ -167,7 +167,7 @@ async def _respaldar_a_diario() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     DB_PATH.parent.mkdir(exist_ok=True)
-    CAMPO_DIR.mkdir(exist_ok=True)
+    CAMPO_DIR.mkdir(parents=True, exist_ok=True)
     try:
         ARCHIVOS_DIR.mkdir(parents=True, exist_ok=True)
     except OSError as e:  # sin la carpeta, lo demás sigue sirviendo
