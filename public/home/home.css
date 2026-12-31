@@ -98,7 +98,7 @@ body:not(.movil).en-casa #contenido { display: flex; justify-content: center; ga
 .rejilla { stroke: var(--linea); stroke-width: 1; } .linea { stroke: var(--cian); stroke-width: 2; } .area { fill: var(--cian); fill-opacity: .1; stroke: none; } .cruz { stroke: var(--medio); stroke-width: 1; }
 .punta { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--cian); box-shadow: 0 0 0 3px var(--fondo); }
 .historia footer { display: flex; justify-content: space-between; margin-top: 8px; color: var(--medio); font-size: 15px; }
-.estados { display: flex; flex-wrap: wrap; gap: 14px 40px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--linea); } .estados span { display: block; color: var(--medio); font-size: 15px; } .estados b { font-weight: 550; } .estados .mal b { color: var(--ambar); }
+.estados { display: flex; flex-wrap: wrap; gap: 8px 40px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--linea); } .estados span { display: block; color: var(--medio); font-size: 15px; } .estados b { font-weight: 550; } .estados .mal b { color: var(--ambar); }
 .vacio { color: var(--medio); padding: 14px 0; }
 
 /* Barra y plática */

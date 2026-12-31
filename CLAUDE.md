@@ -36,7 +36,7 @@ Los proyectos **no se copian dentro de JARVIS**: se quedan en su carpeta (cada u
 |---|---|---|
 | `/shparro/` | `~/Projects/SHParro` | Se ocultan `.git`, `docs/`, `development.txt`, `README.md` y `CLAUDE.md`. SHParro detecta la API (`/api/salud`) y la usa para lo que INEGI bloquea por CORS (`/api/inegi/...`) y para guardar sus Notas de campo (`/api/campo/...`). Abierto por separado, funciona sin la API. |
 
-Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `systemctl --user reload jarvis-web`, y añadirlo a `public/projects.json`. SHParro no va en ese archivo: el monitor izquierdo lo lee de `/shparro/tools.json`.
+Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile` y `systemctl --user reload jarvis-web`.
 
 ## La portada
 
@@ -47,36 +47,10 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile`, `syste
 - **Agregar, cambiar y borrar** pasa siempre por `editar()` (`editor.js`); los campos de cada cosa están en `EDITA`.
 - **Casa:** áreas, muebles y aparatos son listas al inicio de `house.js`. El plano es de ejemplo hasta tener el real.
 - **Plática:** es la del panel (`panel/chat.js`) con otros textos. Vive en la página; al cerrarla con «Nueva plática» o salir queda el resumen.
-- **Archivos en la plática:** el clip es `crearAdjunto()` (`assets/chat.js`), en la portada y el cuarto; en el panel no, porque la app de la tablet no abre el selector. **Candado:** al leer un archivo, el servidor anota la plática en `platicas_con_archivos` y desde entonces solo permite las herramientas de `SOLO_LEEN` (`tools.py`), los enlaces a otros sitios se ven como texto y el resumen no recibe lo contestado. Una herramienta nueva que cambie datos queda bloqueada sola; una de consulta hay que agregarla a esa lista.
+- **Archivos en la plática:** el clip es `crearAdjunto()` (`assets/chat.js`), en la portada; en el panel no, porque la app de la tablet no abre el selector. **Candado:** al leer un archivo, el servidor anota la plática en `platicas_con_archivos` y desde entonces solo permite las herramientas de `SOLO_LEEN` (`tools.py`), los enlaces a otros sitios se ven como texto y el resumen no recibe lo contestado. Una herramienta nueva que cambie datos queda bloqueada sola; una de consulta hay que agregarla a esa lista.
 - **Gráficas** (`gauges.js`): una sola serie por gráfica, siempre cian `#4dbdff` sobre `#050a10`. Dos medidas van en dos gráficas, porque ningún par de colores pasó la prueba de daltonismo. Ámbar `#ffbe5c` se reserva para 80 % o más, vencido, detenido y luz encendida.
 - **Tamaños:** se revisa en 1920×955, 1280×720 y 390×844. En el teléfono (`body.movil`) los círculos salen desde abajo.
 - El objeto y el fondo se dibujan sin parar; con «reducir movimiento» casi se detienen. Sin WebGL todo lo demás funciona.
-
-## El cuarto (`/cuarto/`)
-
-Fue la primera portada y se conserva. `public/cuarto/index.html` es una foto del cuarto del dueño con objetos interactivos. Es una sola página (sin recargas); cada objeto abre una "vista" con zoom hacia él. La URL usa hash (`#/pizarron`, `#/servidor`, `#/herramientas`, `#/libros`, `#/platica`), así que el botón atrás funciona y se puede entrar directo a una vista.
-
-| Objeto en la foto | Vista | Qué muestra |
-|---|---|---|
-| Pizarrón | `#/pizarron` | Pendientes, recordatorios con fecha, notas (papelitos con imán) e "Hoy": clima, dólar y sismos. En la foto se ven los pendientes escritos con plumón. |
-| Laptop | `#/servidor` | Estado del equipo (RAM, swap/zram, CPU y temperatura, disco, batería, Wi-Fi, servicios). Se actualiza cada 5 s. En la foto, la pantalla muestra barras en vivo. |
-| Los dos monitores | abre `/shparro/` | Un solo objeto. Al tocarlos, zoom y luego abren SHParro directamente (su `destino` en `zones.js` es `/shparro/`, no una vista). En la foto, el monitor izquierdo muestra un widget con hora, fecha y clima, y el derecho los iconos de las herramientas (lee `/shparro/tools.json`; `icon` es un nombre del sprite `/shparro/assets/icons.svg`). La vista `#/herramientas` (con los dos monitores y la lista de páginas, incluido `public/projects.json`) sigue en el código pero ya no se abre desde el cuarto. |
-| Libros (repisa) | `#/libros` | Librero por estado: leyendo, por leer, leídos, abandonados. |
-| Barra «Platicar con JARVIS» (abajo al centro, no es un objeto de la foto) | `#/platica` | Plática con JARVIS. Al tocarla o escribir se despliega el panel sobre ella. Las respuestas llevan formato (`assets/markdown.js`). |
-| Apagador | — | Prende/apaga la luz LED del escritorio en la foto (efecto visual) y guarda el estado en `/api/luz`. |
-
-**Detalles de implementación:**
-- Hay **dos fotos**, una por orientación: `assets/room-h-4k.webp` (horizontal, original 5504×3072) y `assets/room-v-4k.webp` (vertical, original 3600×6400), más una versión diminuta desenfocada de cada una para el fondo. La página elige la foto según `innerWidth / innerHeight`.
-- **Las zonas interactivas se definen en `public/zones.js`** (lo edita el dueño): `id`, `nombre`, `destino` (`#/vista`, `'luz'` o cualquier URL; con URL hace zoom y navega, `nuevaPestana` opcional) y límites `horizontal`/`vertical` en píxeles de la foto original. Una zona sin límites para una foto no aparece en ella. `jarvis.js` genera los `<a class="zona">` dentro de `svg#zonas`. Abrir `/cuarto/` con **`?medir`** carga `assets/measure.js`, un editor de límites: se elige una zona existente (o "Nueva"), se arrastran/agregan/borran puntos con zoom (rueda o pellizco) y "Copiar" da la línea `horizontal: '...'` / `vertical: '...'` para pegar en `zones.js`. Las instrucciones para el dueño están en el encabezado de `zones.js`; si cambias el editor, actualízalas.
-- El resto de la geometría vive en `ESCENAS` (en `jarvis.js`), **en píxeles de la foto original**: `superficies` (las 4 esquinas, en orden sup-izq, sup-der, inf-der, inf-izq, del pizarrón, la pantalla de la laptop y el monitor derecho) y `luz` (tira LED, área iluminada y `pantallas` que la sombra no debe oscurecer). Si se cambia una foto, hay que volver a medir todo eso y las zonas; se midió con recortes de la foto con cuadrícula de coordenadas.
-- La escena tiene tres capas con el mismo encuadre: `svg#foto` (foto y luz), `.capas` (vistas previas en HTML) y `svg#zonas` (polígonos con brillo). `maquetar()` calcula un `viewBox` que llena la pantalla (cover) sin recortar ninguna zona.
-- **Vistas previas en perspectiva:** cada `.capa` tiene un tamaño de diseño fijo (pizarrón 600×900, pantallas 1600×900) y `matrizPerspectiva()` le aplica una homografía (`matrix3d`) para que sus esquinas caigan exactamente sobre la superficie de la foto. El pizarrón usa `mix-blend-mode: multiply` para parecer tinta; el monitor derecho continúa el wallpaper del izquierdo con los iconos de las herramientas.
-- **Ambiente y paralaje:** un velo de color (`#ambiente`) ajusta la foto a la hora real (día, hora dorada, noche) con el amanecer y atardecer de `/api/info`; `?ambiente=dia|dorada|noche` fuerza una fase. Todas las capas van dentro de `#plano`, que se inclina con el mouse o el giroscopio (en iOS tras tocar "Mover con el teléfono"); el paralaje se pausa antes de cada zoom. Detalles en `CUSTOMIZING.md`.
-- Las zonas brillan con la luz cálida del LED (`--led`) en hover/foco; en pantallas táctiles tienen un contorno tenue permanente. Al cargar, cada objeto se ilumina una vez.
-- La "luz apagada" es una sombra radial en el SVG con una máscara que deja fuera las pantallas (emiten su propia luz). No hay foto con la luz apagada.
-- Diseño: cada vista imita su objeto (pizarra blanca con marco, pantalla de laptop, monitores con el wallpaper morado/rosa del dueño, librero con lomos). Fuentes locales en `public/assets/fonts/`: Atkinson Hyperlegible Next (todo) y Kalam (letra de plumón).
-- Sin frameworks ni build: HTML, CSS y un módulo JS.
-- Pendiente acordado: en las fotos siguen los objetos que el dueño quería quitar (la taza y cosas sobre la repisa al final del escritorio, y el cubo de abajo). Decidió dejarlos por ahora; si manda fotos editadas, basta con reemplazar los `.webp` (mismo encuadre) o volver a medir si cambia.
 
 ## Datos
 
@@ -114,29 +88,23 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 ## Ideas acordadas para después
 
 - **ESP32** para controlar la luz real del escritorio desde `/api/luz`.
-- **Google Calendar y Gmail** en el pizarrón (necesitará OAuth; las credenciales irían en `api/.env`).
+- **Google Calendar y Gmail** en la portada (necesitará OAuth; las credenciales irían en `api/.env`).
 - Avisos al iPhone (ntfy), monitor de caídas de internet, descargas en segundo plano para las herramientas de SHParro (CEM).
 
 ## Estructura
 
 | Ruta | Qué es |
 |---|---|
-| `CUSTOMIZING.md` | Guía para el dueño: dónde editar zonas y overlays (esquinas, contenido y estilos de cada uno). Actualízala si cambian esos nombres. |
 | `DEVELOPMENT.md` | Cómo preparar otra computadora para programar y cómo actualizar el servidor con `git pull`. |
 | `public/` | Raíz web. Lo que se pone aquí se sirve tal cual. |
 | `public/index.html`, `public/home/` | La portada: `home.js` (secciones, círculos, plática), `cloud.js` (objetos y fondo), `house.js` (maqueta), `gauges.js`, `editor.js`, `jarvis.js` (personalidad, perfil, memoria y uso), `mexico.js` (contorno de Natural Earth, dominio público). |
-| `public/cuarto/index.html` | La portada anterior (foto, capas en perspectiva y zonas) y sus vistas. |
-| `public/zones.js` | Zonas clicables del cuarto y a dónde llevan. |
-| `public/assets/jarvis.css`, `jarvis.js`, `measure.js` | Estilos y lógica del cuarto; herramienta `?medir`. |
-| `public/assets/common.js` | Lo que comparten la portada, el cuarto y el panel: `h`, `api`, y los textos de fecha, clima, sismos y memoria. |
-| `public/assets/chat.js` | La plática que comparten la portada, el cuarto y el panel: preguntar, resumir, fuentes, ubicación y botones de acciones. |
+| `public/assets/common.js` | Lo que comparten la portada y el panel: `h`, `api`, y los textos de fecha, clima, sismos y memoria. |
+| `public/assets/chat.js` | La plática que comparten la portada y el panel: preguntar, resumir, fuentes, ubicación y botones de acciones. |
 | `android/` | App de la tablet de pared: abre `/panel/` como pantalla de inicio. Se compila con `build.py` (sin Gradle; su encabezado dice cómo). `boot/` es la animación de inicio. La llave de firma va fuera de git. |
 | `public/panel/` | Panel de pared (`/panel/`), pensado para una tablet de 1280×800: rueda de herramientas con datos de JARVIS. `logic.js` son las cuentas sin pantalla; prueba: `node tests/panel.mjs`. `?fps` muestra los cuadros por segundo. Plan: `docs/plan-panel.md`. |
 | `public/assets/markdown.js` | Markdown mínimo y seguro (sin `innerHTML`) para la plática. Prueba: `node tests/markdown.mjs`. |
 | `public/assets/search-request.js` | Detecta «busca en internet…» en el mensaje; equivale a tocar el globo. Prueba: `node tests/search-request.mjs`. |
-| `public/assets/room-{h,v}-4k.webp`, `room-{h,v}-background.webp` | Las fotos horizontal y vertical en 4K, y sus fondos desenfocados. |
-| `public/assets/fonts/` | Fuentes locales (`fonts.css`). |
-| `public/projects.json` | Proyectos propios que aparecen en el monitor derecho (`nombre`, `descripcion`, `ruta`, `icono` opcional). |
+| `public/assets/fonts/` | Fuente local, Atkinson Hyperlegible Next (`fonts.css`). |
 | `api/app.py` | Backend FastAPI. Todas las rutas empiezan con `/api/`. |
 | `api/chat.py` | Personalidad (reglas y perillas), perfil, precios y llamada al modelo. Autoprueba: `python chat.py`. |
 | `api/tools.py` | Herramientas de la plática: cada una llama a una ruta de la API. Para agregar una, escribir la función y su entrada en `DEFINICIONES`; lo que cambie datos debe poder deshacerse, y borrar solo se propone. Lo que el chat sabe de SHParro sale de `tools.json` y `docs/user-guide.md` de ese repo. Prueba: `python tests/test_tools.py`. |
@@ -154,7 +122,7 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 
 ## Tareas comunes
 
-**Agregar una herramienta estática:** crear `public/tools/<nombre>/index.html` y añadir su entrada a `public/projects.json` (aparece en el cuarto, vista `#/herramientas`; la portada nueva solo muestra las de SHParro). No hace falta reiniciar nada.
+**Agregar una herramienta estática:** crear `public/tools/<nombre>/index.html`; no hace falta reiniciar nada. La portada solo enlaza las de SHParro (`/shparro/tools.json`).
 
 **Agregar un endpoint:** editar `api/app.py` (ruta bajo `/api/...`, reutilizar el `client` de httpx compartido), y luego `systemctl --user restart jarvis-api`. Si hace falta una librería nueva: añadirla a `api/requirements.txt` y `.venv/bin/pip install -r api/requirements.txt`.
 
@@ -178,17 +146,18 @@ tailscale serve status
 ## Restricciones del equipo
 
 - **Hardware:** Lenovo IdeaPad 81H9, Ryzen 5 2500U, **4 GB de RAM** (3.4 GB útiles), NVMe de 128 GB con btrfs. La memoria es el recurso escaso: evita dependencias pesadas (Node con bundlers, bases de datos servidor, contenedores) salvo que el dueño lo pida. Para guardar datos, prefiere archivos JSON o SQLite.
-- Los servicios tienen `MemoryMax` (API 300 MB, web 200 MB).
+- Los servicios tienen `MemoryMax` (API 300 MB, web 200 MB, voz 700 MB).
 - **Batería al 49% de salud:** el modo conservación de Lenovo (carga limitada a ~60%) debe seguir activado. Lo aplica `/etc/tmpfiles.d/ideapad-conservation.conf`.
-- **Suspensión desactivada:** `sleep/suspend/hibernate.target` están enmascarados y logind ignora la tapa (`/etc/systemd/logind.conf.d/servidor.conf`). En KDE (`~/.config/powerdevilrc`, perfil AC) cerrar la tapa y la inactividad no hacen nada.
+- **Suspensión desactivada:** `sleep/suspend/hibernate.target` están enmascarados y logind ignora la tapa (`/etc/systemd/logind.conf.d/servidor.conf`). Con el escritorio encendido, KDE (`~/.config/powerdevilrc`, perfil AC) tampoco hace nada al cerrar la tapa o por inactividad.
 - **Red:** Wi-Fi Realtek RTL8821CE con señal débil. Para estabilidad se recomienda el adaptador USB de Ethernet.
-- Sistema: Fedora 45, KDE Plasma (Wayland). Memoria swap: zram con zstd + `/var/swap/swapfile` de 4 GB en disco como respaldo.
+- Sistema: Fedora 45, sin escritorio desde el 30 dic 2026 (arranca en `multi-user.target`; KDE Plasma sigue instalado). Memoria swap: zram con zstd + `/var/swap/swapfile` de 4 GB en disco como respaldo.
 
 ## Deshacer el modo servidor
 
 ```bash
-systemctl --user disable --now jarvis-web jarvis-api
+systemctl --user disable --now jarvis-web jarvis-api jarvis-voice
 tailscale serve reset
 sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target
 sudo rm /etc/systemd/logind.conf.d/servidor.conf /etc/tmpfiles.d/ideapad-conservation.conf
+sudo systemctl set-default graphical.target   # vuelve a arrancar con escritorio
 ```

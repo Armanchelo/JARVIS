@@ -45,6 +45,8 @@ export function crearTablero() {
       const { memoria: m, disco: k, bateria: b, wifi: w } = d, usada = m.total - m.disponible, t = Date.now();
       cpu.pon(usoCpu(d.cpu), `${d.cpu.nucleos} núcleos${d.cpu.temp_c != null ? `, ${Math.round(d.cpu.temp_c)} °C` : ''}`); mem.pon(usada / m.total, `${gb(usada)} de ${gb(m.total)} GB`); disco.pon(k.usado / k.total, `${Math.round(gb(k.usado))} de ${Math.round(gb(k.total))} GB`);
       hCpu.pon(usoCpu(d.cpu), t); hMem.pon(usada / m.total, t);
-      estado.replaceChildren(...Object.entries(d.servicios).map(([n, vivo]) => dato(n, vivo ? 'Activo' : 'Detenido', !vivo)), ...(b ? [dato('Batería', `${b.porcentaje} %${b.conectada ? '' : ', sin cargador'}`, !b.conectada)] : []), ...(w ? [dato('Wi-Fi', w.banda ?? 'Conectado')] : []), dato('Encendido', duracion(d.encendido_seg)));
+      estado.replaceChildren(...Object.entries(d.servicios).map(([n, vivo]) => dato(n, vivo ? 'Activo' : 'Detenido', !vivo)), ...(m.swap_total ? [dato('Swap', `${gb(m.swap_usada)} de ${gb(m.swap_total)} GB`, m.swap_usada / m.swap_total >= .8)] : []), ...(m.zram_datos ? [dato('Zram', `${gb(m.zram_datos)} GB en ${gb(m.zram_comprimido)} GB`)] : []), ...(k.temp_c != null ? [dato('Disco', `${Math.round(k.temp_c)} °C`)] : []),
+        ...(b ? [dato('Batería', `${b.porcentaje} %${b.conectada ? '' : ', sin cargador'}${b.salud != null ? `, salud ${b.salud} %` : ''}`, !b.conectada)] : []), ...(b?.conservacion != null ? [dato('Conservación', b.conservacion ? 'Activo' : 'Apagado')] : []),
+        ...(w ? [dato('Wi-Fi', [w.red, w.banda, w.senal_pct != null ? `${w.senal_pct} %` : w.senal_dbm != null && `${w.senal_dbm} dBm`].filter(Boolean).join(', ') || 'Conectado')] : []), dato('Encendido', duracion(d.encendido_seg)));
     } };
 }

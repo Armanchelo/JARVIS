@@ -21,7 +21,7 @@ const leerPosicion = espera => new Promise((ok, mal) => {
     { enableHighAccuracy: true, timeout: espera, maximumAge: 60000 });
 });
 
-export async function posicionParaEnviar() {
+async function posicionParaEnviar() {
   let permiso = 'prompt';
   try { permiso = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch { /* navegador viejo */ }
   if (permiso === 'denied') return { sin_posicion: 'denegada' };

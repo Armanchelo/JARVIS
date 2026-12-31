@@ -63,7 +63,7 @@ gh repo clone Armanchelo/JARVIS
 gh repo clone Armanchelo/SHParro
 ```
 
-Sin SHParro, todo funciona excepto `/shparro/` y el monitor izquierdo de la vista de herramientas.
+Sin SHParro, todo funciona excepto `/shparro/` y la sección SHParro de la portada.
 
 **Windows:** la carpeta no tiene que estar en `~/Projects`. Basta con que JARVIS y SHParro estén juntos dentro de una carpeta llamada `Projects`, por ejemplo `C:\python\2026\JARVIS\Projects\{JARVIS,SHParro}`. Al correr Caddy, `HOME` debe apuntar a la carpeta **que contiene** `Projects` (ver el paso 4).
 

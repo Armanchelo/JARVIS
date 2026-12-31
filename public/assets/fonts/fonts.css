@@ -6,17 +6,3 @@
   font-display: swap;
   src: url(atkinson-hyperlegible-next.woff2) format('woff2');
 }
-@font-face {
-  font-family: 'Kalam';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url(kalam-400.woff2) format('woff2');
-}
-@font-face {
-  font-family: 'Kalam';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url(kalam-700.woff2) format('woff2');
-}

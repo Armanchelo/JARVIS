@@ -9,7 +9,6 @@ Este documento explica **cómo está armado**. Para otras cosas:
 | Documento | Para qué |
 |---|---|
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Preparar una computadora para programar y actualizar el servidor |
-| [CUSTOMIZING.md](CUSTOMIZING.md) | Ajustar las zonas y pantallas del cuarto |
 | [CLAUDE.md](CLAUDE.md) | Referencia completa: cada ruta de la API, reglas y detalles |
 | [docs/](docs/) | Planes de lo que se está construyendo |
 
@@ -88,10 +87,7 @@ JARVIS/
 │   ├── index.html          portada
 │   ├── home/               código de la portada
 │   ├── panel/              panel para la tablet de pared
-│   ├── cuarto/             portada anterior: una foto del cuarto con objetos que se tocan
-│   ├── zones.js            zonas que se tocan en esa foto
-│   ├── projects.json       otras páginas propias que se enlazan desde el cuarto
-│   └── assets/             lo que comparten las páginas: letras, fotos y funciones comunes
+│   └── assets/             lo que comparten las páginas: la letra y funciones comunes
 │
 ├── android/                app de la tablet: abre el panel a pantalla completa
 ├── systemd/                arranque automático en el servidor
@@ -121,12 +117,10 @@ JARVIS/
 
 | Archivo | Se encarga de |
 |---|---|
-| `common.js` | Pedir datos a la API y escribir fechas, clima y sismos. Lo usan las tres páginas |
+| `common.js` | Pedir datos a la API y escribir fechas, clima y sismos. Lo usan la portada y el panel |
 | `chat.js` | La plática: mandar mensajes, resumir y adjuntar |
 | `markdown.js` | Mostrar las respuestas con formato, sin permitir código |
 | `search-request.js` | Notar cuando se pide «busca en internet…» |
-| `jarvis.js`, `jarvis.css` | El cuarto |
-| `measure.js` | El editor de zonas del cuarto |
 
 ## ¿Qué archivo toco si quiero…?
 

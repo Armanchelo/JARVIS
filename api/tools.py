@@ -239,7 +239,7 @@ def _accion(texto: str, boton: str, listo: str, metodo: str, ruta: str, cuerpo: 
     """`boton` «Deshacer» revierte algo ya hecho; cualquier otro confirma algo que aún no se hace.
 
     `revisar`: cómo debe seguir el elemento para que el botón sea válido. SQLite reutiliza los id: sin
-    esto, un botón viejo podría borrar otro elemento, o pisar lo que se cambió después en el pizarrón.
+    esto, un botón viejo podría borrar otro elemento, o pisar lo que se cambió después en la portada.
     """
     return {"revisar": revisar, "texto": texto, "boton": boton, "listo": listo, "metodo": metodo, "ruta": ruta, "cuerpo": cuerpo}
 
@@ -290,7 +290,7 @@ async def cambiar_luz(encendida: bool) -> tuple:
     if (await _api("GET", "/luz"))["encendida"] == encendida:
         raise ErrorHerramienta("La luz ya estaba así.")
     await _api("PUT", "/luz", {"encendida": encendida})
-    texto = f"{'Prendí' if encendida else 'Apagué'} la luz de la foto del cuarto"
+    texto = f"{'Prendí' if encendida else 'Apagué'} la luz de la maqueta de la casa"
     return ({"ok": True, "resultado": texto},
             _accion(texto, "Deshacer", "Deshecho", "PUT", "/luz", {"encendida": not encendida}))
 
@@ -400,10 +400,10 @@ DEFINICIONES = [
     _def("agregar_pendiente", "Crea un pendiente.", {"texto": _TEXTO}),
     _def("cambiar_pendiente", "Edita un pendiente o lo marca como hecho o sin hacer.", {"id": _ID},
          {"texto": _TEXTO, "hecho": _HECHO}),
-    _def("agregar_nota", "Crea una nota en el pizarrón.", {"texto": _TEXTO}, {"color": _COLOR}),
+    _def("agregar_nota", "Crea una nota en la portada.", {"texto": _TEXTO}, {"color": _COLOR}),
     _def("cambiar_nota", "Edita el texto o color de una nota. El texto nuevo reemplaza al anterior completo.",
          {"id": _ID}, {"texto": _TEXTO, "color": _COLOR}),
-    _def("agregar_recordatorio", "Crea un recordatorio con fecha. Solo se ve en el pizarrón: no suena ni avisa.",
+    _def("agregar_recordatorio", "Crea un recordatorio con fecha. Solo se ve en la portada: no suena ni avisa.",
          {"texto": _TEXTO, "cuando": _CUANDO}),
     _def("cambiar_recordatorio", "Edita un recordatorio o lo marca como hecho o sin hacer.", {"id": _ID},
          {"texto": _TEXTO, "cuando": _CUANDO, "hecho": _HECHO}),
@@ -417,7 +417,7 @@ DEFINICIONES = [
     _def("proponer_recuerdo", "Muestra un botón para guardar un dato sensible, de otra persona o dudoso que "
          "el usuario NO pidió recordar. Con "
          "`reemplaza`, sustituye ese recuerdo.", _RECUERDO, _RECUERDO_EXTRA | {"reemplaza": _ID}),
-    _def("cambiar_luz", "Prende o apaga la luz del escritorio en la foto del cuarto (todavía no controla la luz real).",
+    _def("cambiar_luz", "Prende o apaga la luz del escritorio en la maqueta de la casa (todavía no controla la luz real).",
          {"encendida": _HECHO}),
     _def("cambiar_perilla", "Ajusta la personalidad de JARVIS. Con número, use `valor`; si solo pide más o menos, use "
          "`direccion`. Más corto es subir brevedad; menos formal es bajar formalidad.",

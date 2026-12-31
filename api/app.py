@@ -1016,7 +1016,7 @@ async def _clima() -> dict:
     return {"lugar": u["nombre"], "actual": d["current"],
             "max": d["daily"]["temperature_2m_max"][0], "min": d["daily"]["temperature_2m_min"][0],
             "lluvia_prob": d["daily"]["precipitation_probability_max"][0],
-            # Hora local del lugar ("2026-12-06T07:05"); la landing ajusta el ambiente del cuarto.
+            # Hora local del lugar ("2026-12-06T07:05").
             "amanecer": d["daily"]["sunrise"][0], "atardecer": d["daily"]["sunset"][0]}
 
 
@@ -1056,7 +1056,7 @@ class Ubicacion(BaseModel):
 
 @app.get("/api/ajustes/ubicacion")
 def leer_ubicacion() -> dict:
-    """Ubicación del servidor (la ciudad del pizarrón): nombre, lat y lon."""
+    """Ubicación del servidor (la ciudad del clima): nombre, lat y lon."""
     return _ubicacion()
 
 
