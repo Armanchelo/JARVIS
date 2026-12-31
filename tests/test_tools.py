@@ -290,6 +290,81 @@ async def memoria():
     await resumir(1000)
     assert len(pedidos) == antes and len(app.filas("SELECT * FROM resumenes")) == 1
 
+    # Permisos: cada cosa tiene su tema, lo negado ni se ofrece ni se ejecuta, y JARVIS no puede cambiarlos.
+    for d in DEFINICIONES:
+        assert sum(d["name"] in x for x in (tools.NECESITA, tools.SIN_TEMA, tools.POR_ARGUMENTO)) == 1, d["name"]
+    assert set(tools.TEMA_CONSULTA) <= set(tools.CONSULTAS) and set(tools.TEMA_TIPO) == set(tools.TIPOS)
+    completos = app.permisos()
+    assert completos == {k: t[1] for k, t in app.TEMAS.items()} and tools.ofrecidas(completos) == DEFINICIONES
+    assert {d["name"] for d in tools.ofrecidas(completos, True)} == tools.SOLO_LEEN and tools.limites(completos) == ""
+    assert not any("permisos" in x for x in [*tools.CONSULTAS.values(), *(t["ruta"] for t in tools.TIPOS.values())])
+
+    def vistas(p, candado=False):
+        """Nombre de cada herramienta ofrecida; consultar y proponer_borrar, uno por opción."""
+        s = set()
+        for d in tools.ofrecidas(p, candado):
+            campo = tools.POR_ARGUMENTO.get(d["name"], (None,))[0]
+            s |= {f"{d['name']}:{x}" for x in d["parameters"]["properties"][campo]["enum"]} if campo else {d["name"]}
+        return s
+    crud = lambda *tipos: {f"{v}{t}" for t in tipos for v in ("agregar_", "cambiar_", "proponer_borrar:")}
+    leer = {"agenda": {"consultar:pendientes", "consultar:recordatorios"}, "notas": {"consultar:notas"}, "libros": {"consultar:libros"},
+            "casa": {"consultar:luz"}, "archivos": {"buscar_archivos", "leer_archivo"}, "ubicacion": {"mi_ubicacion"},
+            "campo": {"consultar:proyectos_campo", "consultar_notas_campo"}, "memoria": set(), "internet": set()}
+    escribir = {"agenda": crud("pendiente", "recordatorio"), "notas": crud("nota"), "libros": crud("libro"), "casa": {"cambiar_luz"},
+                "ubicacion": {"proponer_ubicacion"}, "memoria": crud("recuerdo") | {"proponer_recuerdo"}}
+    for tema, (_, tope, _) in app.TEMAS.items():
+        for n in range(tope + 1):
+            app.cambiar_permiso(tema, app.Permiso(nivel=n))
+            assert app.permisos() == completos | {tema: n}
+            faltan = (leer[tema] if n < 1 else set()) | (escribir.get(tema, set()) if n < 2 else set())
+            assert vistas(completos) - vistas(app.permisos()) == faltan, (tema, n)
+            for x in faltan:
+                nombre, _, opcion = x.partition(":")
+                args = {tools.POR_ARGUMENTO[nombre][0]: opcion, "id": 1} if opcion else {}
+                r, a = await ejecutar(nombre, json.dumps(args))
+                assert "no le dio permiso" in r["error"] and a is None, (x, r)
+    nada = dict.fromkeys(app.TEMAS, 0)
+    assert vistas(nada, True) == {f"consultar:{x}" for x in ("dia", "equipo", "clima_espacial", "avisos_gps", "herramientas_shparro")} | {
+        "consultar_lugar", "consultar_rgna", "consultar_predio"}
+    assert "error" in (await ejecutar("cambiar_permiso", '{"id_": "agenda", "nivel": 2}'))[0]
+    assert "error" in (await ejecutar("consultar", "[]"))[0]
+
+    # Y de punta a punta, por la ruta que usan las páginas.
+    vistos = []
+
+    def espia(peticion):
+        vistos.append(json.loads(peticion.content))
+        return httpx.Response(200, json={"output": [dice("Hola.")], "usage": {"input_tokens": 1, "output_tokens": 1}})
+    app.client = httpx.AsyncClient(transport=httpx.MockTransport(espia))
+    app.crear_recuerdo(app.Recuerdo(texto="Le gusta el mole", categoria="preferencia"))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app), base_url="http://x") as c:
+        poner = lambda tema, n: c.put(f"/api/platica/permisos/{tema}", json={"nivel": n})
+        platica = lambda **k: c.post("/api/platica", json={"mensajes": [{"role": "user", "content": "x"}]} | k)
+        assert (await poner("archivos", 2)).status_code == 422 and (await poner("agenda", 3)).status_code == 422
+        assert (await poner("otro", 1)).status_code == 404 and app.permisos() == completos
+        await platica()
+        assert vistos[-1]["tools"] == DEFINICIONES and "gusta el mole" in vistos[-1]["instructions"]
+        assert "El usuario limitó" not in vistos[-1]["instructions"]
+        for tema in ("agenda", "memoria", "internet"):
+            assert (await poner(tema, 0)).json()["nivel"] == 0
+        await platica()
+        texto = vistos[-1]["instructions"]
+        assert "agregar_pendiente" not in {d["name"] for d in vistos[-1]["tools"]} and "gusta el mole" not in texto and "(sin permiso)" in texto
+        assert "- Agenda: sin acceso" in texto and "- Notas:" not in texto
+        antes = len(vistos)
+        r = await platica(buscar=True)
+        assert r.status_code == 403 and "Permisos" in r.json()["detail"]
+        # Sin permiso de guardar no hay resumen, y al devolverlo no se guarda lo platicado mientras tanto.
+        abierta = app.time.time_ns() // 1_000_000
+        for n in (0, 1):
+            await poner("memoria", n)
+            await resumir(abierta)
+        await poner("memoria", 2)
+        await resumir(abierta)
+        assert len(vistos) == antes
+        for tema, n in completos.items():
+            await poner(tema, n)
+
     # Ir a una sección: solo a las que existen, y las listas de la portada y del chat coinciden.
     _, ida = await ejecutar("abrir_seccion", '{"seccion": "hoy", "parte": "sismos"}')
     assert (ida["metodo"], ida["ruta"], ida["texto"]) == ("IR", "/#hoy/sismos", "Hoy › Sismos"), ida

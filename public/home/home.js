@@ -6,7 +6,7 @@ import { crearPlatica } from '../panel/chat.js';
 import { editar } from './editor.js';
 import { crearTablero } from './gauges.js';
 import { areaEn, AREAS, crearMaqueta, enArea, enCuarto, formaCasa, rotulos } from './house.js';
-import { crearMemoria, crearPersonalidad, crearSobreMi, hojaUso, resumenPerfil, resumenUso } from './jarvis.js';
+import { crearMemoria, crearPermisos, crearPersonalidad, crearSobreMi, hojaUso, resumenPerfil, resumenPermisos, resumenUso } from './jarvis.js';
 
 const $ = s => document.querySelector(s), svg = t => `<svg viewBox="0 0 24 24" aria-hidden="true">${t}</svg>`;
 const datos = {};
@@ -54,7 +54,7 @@ async function cambiarLuz() { try { datos.luz = await api('PUT', '/luz', { encen
 const aparato = a => a.luz ? h('button', { class: 'fila', role: 'switch', 'aria-checked': String(datos.luz.encendida), onclick: cambiarLuz }, h('span', {}, a.nombre), h('b', {}, datos.luz.encendida ? 'Encendida' : 'Apagada'), h('i', { class: 'interruptor' }))
   : a.abre ? h('button', { class: 'fila', onclick: () => girarA(mayor, SECCIONES.findIndex(s => s.id === a.abre)) }, h('span', {}, a.nombre), h('b', {}, '›')) : fila(a.nombre, null, 'Aún no informa su estado');
 
-const releer = () => pedir(seccion()), personalidad = crearPersonalidad(releer), sobreMi = crearSobreMi(releer), memoria = crearMemoria(releer);
+const releer = () => pedir(seccion()), personalidad = crearPersonalidad(releer), sobreMi = crearSobreMi(releer), permisos = crearPermisos(releer), memoria = crearMemoria(releer);
 
 // ---------------------------------------------------------------- Secciones. `sub` abre el segundo círculo; `forma` es el objeto de la nube
 const hechos = n => vivos(n).filter(t => !t.hecho).length, clima = () => datos.info.clima;
@@ -109,9 +109,10 @@ const SECCIONES = [
   { id: 'casa', nombre: 'Casa', usa: ['luz'], icono: '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>', sub: () => [
     { id: 'toda', nombre: 'Toda', titulo: 'Casa', forma: () => formaCasa('toda', datos.luz.encendida), vistaDe: 'casa', resumen: () => `${datos.luz.encendida ? 'Una luz encendida' : 'Todo apagado'}. Elija un área para ver qué hay en ella.`, hoja: () => [] },
     ...AREAS.map(a => ({ id: a.id, nombre: a.nombre, forma: () => formaCasa(a.id, datos.luz.encendida), vistaDe: 'casa', resumen: () => { const n = enArea(a.id).length; return n ? plural(n, 'aparato', 'aparatos') : 'Aún no hay aparatos en esta área'; }, hoja: () => enArea(a.id).map(aparato) }))] },
-  { id: 'jarvis', nombre: 'JARVIS', usa: ['platica/personalidad', 'perfil', 'recuerdos', 'platica/resumenes', 'platica/uso'], icono: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500"/><path d="M12 3v5.500M4.200 16.500l4.800-2.750M19.800 16.500l-4.800-2.750"/>', sub: () => [
+  { id: 'jarvis', nombre: 'JARVIS', usa: ['platica/personalidad', 'perfil', 'platica/permisos', 'recuerdos', 'platica/resumenes', 'platica/uso'], icono: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500"/><path d="M12 3v5.500M4.200 16.500l4.800-2.750M19.800 16.500l-4.800-2.750"/>', sub: () => [
     { id: 'personalidad', nombre: 'Personalidad', forma: 'jarvis', resumen: () => datos['platica/personalidad'].modos.find(m => m.activo)?.nombre ?? 'A su medida', hoja() { personalidad.pon(datos['platica/personalidad']); return [personalidad.nodo]; } },
     { id: 'sobre-mi', nombre: 'Sobre mí', forma: 'jarvis', resumen: () => resumenPerfil(datos.perfil), hoja() { sobreMi.pon(datos.perfil); return [sobreMi.nodo]; } },
+    { id: 'permisos', nombre: 'Permisos', forma: 'jarvis', resumen: () => resumenPermisos(datos['platica/permisos']), hoja() { permisos.pon(datos['platica/permisos']); return [permisos.nodo]; } },
     { id: 'memoria', nombre: 'Memoria', forma: 'jarvis', resumen: () => `${plural(datos.recuerdos.length, 'recuerdo', 'recuerdos')} y ${plural(datos['platica/resumenes'].length, 'resumen', 'resúmenes')}`, hoja() { memoria.pon({ recuerdos: datos.recuerdos, resumenes: datos['platica/resumenes'] }); return [memoria.nodo]; } },
     { id: 'uso', nombre: 'Uso', forma: 'jarvis', resumen: () => resumenUso(datos['platica/uso']), hoja: () => hojaUso(datos['platica/uso'], releer) }] },
 ];

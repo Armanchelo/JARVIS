@@ -104,7 +104,8 @@ SECCIONES = {
     "libros": ("Libros", {"leyendo": "Leyendo", "por-leer": "Por leer", "leido": "Leídos", "abandonado": "Abandonados"}),
     "casa": ("Casa", {"toda": "Toda", "cuarto": "Cuarto", "comedor": "Comedor", "cocina": "Cocina", "bano": "Baño",
                       "sala": "Sala"}),
-    "jarvis": ("JARVIS", {"personalidad": "Personalidad", "sobre-mi": "Sobre mí", "memoria": "Memoria", "uso": "Uso"}),
+    "jarvis": ("JARVIS", {"personalidad": "Personalidad", "sobre-mi": "Sobre mí", "permisos": "Permisos",
+                          "memoria": "Memoria", "uso": "Uso"}),
 }
 
 
@@ -432,9 +433,57 @@ DEFINICIONES = [
 # Con un archivo ya leído en la plática solo quedan estas: el archivo podría pedir que se cambie algo.
 SOLO_LEEN = {"consultar", "mi_ubicacion", "consultar_notas_campo", "consultar_lugar", "consultar_rgna", "consultar_predio",
              "buscar_archivos", "leer_archivo"}
-DE_LECTURA = [d for d in DEFINICIONES if d["name"] in SOLO_LEEN]
 CON_CANDADO = ("En esta plática ya se leyó un archivo y, por seguridad, no se puede cambiar, guardar ni abrir nada. NO SE HIZO. "
                "Dígale que toque «Nueva plática» y lo pida ahí.")
+
+# ------------------------------------------------------------------- Permisos
+
+# De qué tema de app.TEMAS es cada cosa. Lo que no está en ninguna de estas listas ni en SIN_TEMA no se ofrece.
+TEMA_CONSULTA = {"pendientes": "agenda", "recordatorios": "agenda", "notas": "notas", "libros": "libros", "luz": "casa",
+                 "proyectos_campo": "campo"}
+TEMA_TIPO = {"pendiente": "agenda", "recordatorio": "agenda", "nota": "notas", "libro": "libros", "recuerdo": "memoria"}
+NECESITA = {"mi_ubicacion": ("ubicacion", 1), "proponer_ubicacion": ("ubicacion", 2), "consultar_notas_campo": ("campo", 1),
+            "buscar_archivos": ("archivos", 1), "leer_archivo": ("archivos", 1), "cambiar_luz": ("casa", 2),
+            "proponer_recuerdo": ("memoria", 2)}
+NECESITA |= {f"{verbo}_{tipo}": (tema, 2) for tipo, tema in TEMA_TIPO.items() for verbo in ("agregar", "cambiar")}
+SIN_TEMA = {"abrir_seccion", "consultar_lugar", "consultar_rgna", "consultar_predio", "cambiar_perilla"}
+POR_ARGUMENTO = {"consultar": ("que", TEMA_CONSULTA, 1), "proponer_borrar": ("tipo", TEMA_TIPO, 2)}
+
+
+def _permitida(nombre: str, args: dict, permisos: dict[str, int]) -> bool:
+    if nombre in POR_ARGUMENTO:
+        campo, temas, nivel = POR_ARGUMENTO[nombre]
+        tema = temas.get(args.get(campo))
+        return tema is None or permisos[tema] >= nivel  # sin tema: datos generales, o algo que no existe y fallará
+    if nombre in NECESITA:
+        tema, nivel = NECESITA[nombre]
+        return permisos[tema] >= nivel
+    return nombre in SIN_TEMA
+
+
+def ofrecidas(permisos: dict[str, int], candado: bool = False) -> list[dict]:
+    """Las herramientas que se le muestran al modelo, sin las opciones que no tiene permitidas."""
+    salida = []
+    for d in DEFINICIONES:
+        nombre, p = d["name"], d["parameters"]
+        if candado and nombre not in SOLO_LEEN:
+            continue
+        if nombre in POR_ARGUMENTO:
+            campo = POR_ARGUMENTO[nombre][0]
+            opciones = [x for x in p["properties"][campo]["enum"] if _permitida(nombre, {campo: x}, permisos)]
+            if opciones:
+                propiedades = p["properties"] | {campo: p["properties"][campo] | {"enum": opciones}}
+                salida.append(d | {"parameters": p | {"properties": propiedades}})
+        elif _permitida(nombre, {}, permisos):
+            salida.append(d)
+    return salida
+
+
+def limites(permisos: dict[str, int]) -> str:
+    """Lo que el dueño restringió, para el prompt; vacío si no restringió nada."""
+    return "\n".join(f"- {nombre}: " + ("sin acceso" if not permisos[k] else "solo leer, sin crear, cambiar ni borrar")
+                     for k, (nombre, tope, _) in app.TEMAS.items() if permisos[k] < tope)
+
 
 FUNCIONES = {f.__name__: f for f in (consultar, buscar_archivos, abrir_seccion, consultar_notas_campo, consultar_lugar, consultar_rgna,
                                      consultar_predio, cambiar_luz, cambiar_perilla, proponer_borrar, proponer_recuerdo,
@@ -452,6 +501,10 @@ async def ejecutar(nombre: str, argumentos: str, posicion: dict | None = None,
         verbo, _, tipo = nombre.partition("_")
         if nombre in ("agregar_recuerdo", "proponer_recuerdo"):
             args["platica"] = platica  # de dónde salió
+        # Va antes que el candado: abrir otra plática no arregla un permiso.
+        if nombre in {d["name"] for d in DEFINICIONES} and not _permitida(nombre, args, app.permisos()):
+            raise ErrorHerramienta("El usuario no le dio permiso para eso. NO SE HIZO. Puede cambiarlo en la portada, en "
+                                   "JARVIS › Permisos.")
         if nombre not in SOLO_LEEN and app.con_archivos(platica):
             raise ErrorHerramienta(CON_CANDADO)
         if nombre == "leer_archivo":
@@ -465,5 +518,5 @@ async def ejecutar(nombre: str, argumentos: str, posicion: dict | None = None,
         return {"error": f"No existe la herramienta «{nombre}»."}, None
     except ErrorHerramienta as e:
         return {"error": str(e)}, None
-    except (TypeError, ValueError, KeyError):
+    except (TypeError, ValueError, KeyError, AttributeError):
         return {"error": "Argumentos no válidos."}, None

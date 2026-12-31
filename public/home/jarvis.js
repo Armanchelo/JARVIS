@@ -1,4 +1,4 @@
-// La sección JARVIS: su personalidad, lo que sabe de usted, lo que recuerda entre pláticas y lo que se ha gastado.
+// La sección JARVIS: su personalidad, lo que sabe de usted, lo que tiene permitido, lo que recuerda entre pláticas y lo que se ha gastado.
 import { api, h } from '../assets/common.js';
 import { markdown } from '../assets/markdown.js';
 import { editar } from './editor.js';
@@ -10,16 +10,20 @@ export const pesos = n => n > 0 && n < .01 ? 'menos de $0.01' : `$${n.toFixed(2)
 const llano = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 // ---------------------------------------------------------------- Personalidad
-/** Se arma una vez y luego solo se actualiza: así quien usa el teclado no pierde su lugar. */
-export function crearPersonalidad(alCambiar) {
-  const nodo = h('div'), falla = h('p', { class: 'falla', role: 'status' });
-  let grupos = null, modos, mandando = 0;
-  async function mandar(ruta, cuerpo) {
+const opcion = (grupo, id, nombre, alElegir) => { const i = h('input', { type: 'radio', name: grupo, value: id, onchange: alElegir }); return { i, nodo: h('label', {}, i, h('span', {}, nombre)) }; };
+function crearEnvio(alCambiar) {
+  const falla = h('p', { class: 'falla', role: 'status' }); let mandando = 0;
+  return { falla, ocupado: () => mandando > 0, async mandar(ruta, cuerpo) {
     mandando++; falla.textContent = '';
     try { await api('PUT', ruta, cuerpo); } catch (e) { falla.textContent = `No se pudo cambiar. ${e.message}`; } finally { mandando--; }
     alCambiar();
-  }
-  const opcion = (grupo, id, nombre, alElegir) => { const i = h('input', { type: 'radio', name: grupo, value: id, onchange: alElegir }); return { i, nodo: h('label', {}, i, h('span', {}, nombre)) }; };
+  } };
+}
+
+/** Se arma una vez y luego solo se actualiza: así quien usa el teclado no pierde su lugar. */
+export function crearPersonalidad(alCambiar) {
+  const nodo = h('div'), { falla, mandar, ocupado } = crearEnvio(alCambiar);
+  let grupos = null, modos;
   function armar(yo) {
     modos = yo.modos.map(m => opcion('modo', m.id, m.nombre, () => mandar(`/platica/modo/${m.id}`)));
     grupos = yo.perillas.filter(p => p.niveles).map(p => {
@@ -31,10 +35,28 @@ export function crearPersonalidad(alCambiar) {
       vacio('Siempre: no inventa datos sobre usted, no ironiza con malas noticias, pide confirmación antes de borrar y no toma la iniciativa.'));
   }
   return { nodo, pon(yo) {
-    if (mandando) return;                                                      // lo que venía en camino es anterior al toque
+    if (ocupado()) return;                                                     // lo que venía en camino es anterior al toque
     if (!grupos) armar(yo);
     yo.modos.forEach((m, k) => { modos[k].i.checked = m.activo; });
     for (const g of grupos) { const p = yo.perillas.find(x => x.id === g.id); p.niveles.forEach((n, k) => { g.niveles[k].i.checked = k === p.nivel; }); g.ejemplo.textContent = `«${p.niveles[p.nivel].ejemplo}»`; }
+  } };
+}
+
+// ---------------------------------------------------------------- Permisos
+export const resumenPermisos = lista => { const n = lista.filter(t => t.nivel < t.niveles.length - 1).length; return n ? `${n} de ${lista.length} con límite` : 'Sin límites'; };
+export function crearPermisos(alCambiar) {
+  const nodo = h('div'), { falla, mandar, ocupado } = crearEnvio(alCambiar);
+  let grupos = null;
+  function armar(lista) {
+    grupos = lista.map(t => t.niveles.map((n, k) => opcion(`permiso-${t.id}`, k, n, () => mandar(`/platica/permisos/${t.id}`, { nivel: k }))));
+    nodo.append(vacio('Lo que JARVIS puede hacer en la plática, en todos sus equipos. Él no puede cambiarlo.'), falla,
+      ...lista.map((t, k) => h('fieldset', { class: 'niveles' }, h('legend', {}, t.nombre), h('div', {}, grupos[k].map(o => o.nodo)), h('p', { class: 'ejemplo' }, t.abarca))),
+      vacio('Después de leer un archivo, esa plática solo consulta, sin importar lo que elija aquí.'));
+  }
+  return { nodo, pon(lista) {
+    if (ocupado()) return;
+    if (!grupos) armar(lista);
+    lista.forEach((t, k) => grupos[k].forEach((o, n) => { o.i.checked = n === t.nivel; }));
   } };
 }
 

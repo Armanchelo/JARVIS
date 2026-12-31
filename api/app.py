@@ -457,13 +457,17 @@ async def platicar(p: Platica) -> dict:
     """Contesta el último mensaje. La plática la tiene el navegador; aquí quedan el uso y los recuerdos."""
     if p.mensajes[-1].role != "user":
         raise HTTPException(422, "El último mensaje debe ser del usuario.")
+    permitido = permisos()
+    if p.buscar and not permitido["internet"]:
+        raise HTTPException(403, "JARVIS no tiene permiso para buscar en internet. Puede cambiarlo en JARVIS › Permisos.")
     candado = con_archivos(p.platica)
     antes = await _aviso_vigente()
     try:
         r = await chat.responder(client, [m.model_dump() for m in p.mensajes], p.buscar,
-                                    tools.DE_LECTURA if candado else tools.DEFINICIONES, functools.partial(
+                                    tools.ofrecidas(permitido, candado), functools.partial(
                                         tools.ejecutar, sin_posicion=p.sin_posicion, platica=p.platica,
-                                        posicion=p.posicion and p.posicion.model_dump()), memoria(p.platica), perillas(), candado)
+                                        posicion=p.posicion and p.posicion.model_dump()), memoria(p.platica) if permitido["memoria"] else "(sin permiso)",
+                                    perillas(), candado, tools.limites(permitido))
     except chat.ErrorModelo as e:
         if e.uso and e.uso["entrada"]:
             _anotar_uso(e.uso)
@@ -757,6 +761,48 @@ def cambiar_modo(id_: Literal["mayordomo", "al-grano", "critico"]) -> list[dict]
     return _modos()
 
 
+# Lo que la plática puede hacer con cada tema. Lo aplica tools.py; las páginas usan las mismas rutas sin límite.
+NIVELES_PERMISO = ("Nada", "Solo leer", "Leer y cambiar")
+TEMAS = {  # nombre, nivel más alto que admite (y con el que inicia), qué abarca
+    "agenda": ("Agenda", 2, "Pendientes y recordatorios."),
+    "notas": ("Notas", 2, "Las notas de la portada."),
+    "libros": ("Libros", 2, "El librero."),
+    "casa": ("Casa", 2, "La luz de la maqueta."),
+    "archivos": ("Archivos", 1, "Buscar y leer en su carpeta de archivos y en los que adjunte."),
+    "ubicacion": ("Ubicación", 2, "Dónde está este equipo. Cambiar es proponer otra ciudad para el clima."),
+    "campo": ("Notas de campo", 1, "Los proyectos y notas de SHParro."),
+    "memoria": ("Memoria", 2, "Recuerdos y resúmenes. Con «Solo leer» usa los que hay y no guarda nuevos."),
+    "internet": ("Internet", 1, "Buscar cuando usted lo pida. El clima, el dólar, los sismos y los datos de INEGI no dependen de esto."),
+}
+
+
+def permisos() -> dict[str, int]:
+    return {k: min(int(ajuste(f"permiso_{k}", str(tope))), tope) for k, (_, tope, _) in TEMAS.items()}
+
+
+class Permiso(BaseModel):
+    nivel: int = Field(ge=0, le=2)
+
+
+@app.get("/api/platica/permisos")
+def listar_permisos() -> list[dict]:
+    p = permisos()
+    return [{"id": k, "nombre": nombre, "abarca": abarca, "nivel": p[k], "niveles": NIVELES_PERMISO[:tope + 1]}
+            for k, (nombre, tope, abarca) in TEMAS.items()]
+
+
+@app.put("/api/platica/permisos/{id_}")
+def cambiar_permiso(id_: str, p: Permiso) -> dict:
+    """Solo desde la página: ninguna herramienta de la plática llega aquí."""
+    exigir(id_ in TEMAS)
+    if p.nivel > TEMAS[id_][1]:
+        raise HTTPException(422, "Ese tema solo se puede leer.")
+    if id_ == "memoria" and p.nivel == 2 > permisos()["memoria"]:
+        _no_resumir_abiertas()  # lo platicado mientras no podía guardar tampoco se guarda después
+    guardar_ajuste(f"permiso_{id_}", str(p.nivel))
+    return next(x for x in listar_permisos() if x["id"] == id_)
+
+
 @app.get("/api/platica/personalidad")
 def ver_personalidad() -> dict:
     """El perfil tal como lo recibe el modelo, las perillas con lo que significa su valor y los modos."""
@@ -848,7 +894,7 @@ _resumiendo = asyncio.Lock()
 
 async def _resumir(p: PorResumir) -> None:
     def olvidada() -> bool:
-        return p.platica <= int(ajuste("olvido", "0"))
+        return p.platica <= int(ajuste("olvido", "0")) or permisos()["memoria"] < 2
     async with _resumiendo:  # en orden: un resumen viejo no debe pisar a uno nuevo
         if olvidada():
             return

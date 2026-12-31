@@ -8,7 +8,7 @@ Un solo lugar para ver y configurar a JARVIS. Es una sección más de la portada
 |---|---|---|
 | 1 (hecha) | Sección con Personalidad, Memoria y Uso | Media |
 | 2 (hecha) | Sobre mí: editar el perfil desde la página | Chica |
-| 3 | Permisos por tema | Media |
+| 3 (hecha) | Permisos por tema | Media |
 | 4 | Voz: cómo habla JARVIS | Cuando exista la voz |
 
 ## Decidido con el dueño
@@ -27,11 +27,11 @@ Hecha el 30 dic 2026. Cada `##` de `data/profile.md` es un apartado; cambiar uno
 
 ## Fase 3. Permisos
 
-Por tema (agenda, notas, libros, casa, archivos, ubicación, notas de campo, memoria, internet): nada, solo leer, o leer y cambiar, según lo que cada uno permita. Inician como hoy.
+Hecha el 31 dic 2026, en la rama `permissions`. Los temas y el nivel más alto de cada uno están en `TEMAS` (`app.py`); inician en ese nivel, como antes. El servidor los aplica dos veces (`tools.py`): lo que no tiene permiso no se le ofrece al modelo y, si lo pide de todos modos, no se ejecuta. El candado de los archivos sigue por encima y ninguna herramienta cambia los permisos. Prueba: `python tests/test_tools.py`.
 
-- Los aplica el servidor: una herramienta sin permiso ni siquiera se le ofrece al modelo.
-- El candado de los archivos sigue por encima: tras leer uno, esa plática solo consulta.
-- JARVIS no puede cambiar sus propios permisos.
+- Archivos, Notas de campo e Internet solo llegan a «Solo leer».
+- Internet es la búsqueda que pide el usuario; el clima, el dólar, los sismos e INEGI no dependen de él.
+- Los resúmenes de pláticas cuentan como guardar en la memoria.
 
 ## Fase 4. Voz
 
