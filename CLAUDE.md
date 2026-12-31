@@ -104,6 +104,7 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | `/api/recuerdos`, `/api/platica/resumenes`, `/api/platica/resumen` | Memoria de la plática. Recuerdos: CRUD (PUT); los caducados se conservan pero no llegan al modelo. Borrar uno borra también los resúmenes desde que se guardó. POST `resumen` `{platica, mensajes}` resume en segundo plano; GET `resumenes` da los últimos 5 de 30 días y DELETE por id. |
 | `/api/platica/personalidad`, `/api/platica/perillas/{id}` | GET: el perfil como lo recibe el modelo y las perillas con su significado. PUT `{valor}` cambia una perilla (0 a 100; la iniciativa es fija). |
 | `/api/archivos`, `/api/archivos/{nombre}`, `/api/archivos/{ruta}/texto` | Archivos que lee la plática, en `~/Documentos/JARVIS/Originales/` (`FILES_DIR`). GET lista; PUT guarda un adjunto (cuerpo crudo, máx. 25 MB) y nunca reemplaza: agrega «(2)»; GET `texto?desde=` da el contenido por partes y dice cuál sigue. No hay ruta para cambiar ni borrar. |
+| `/api/voz` | POST con un WAV mono de 16 kHz (máx. 15 s): lo convierte en texto con Whisper, en `127.0.0.1:8178` (`WHISPER_URL`). El audio no se guarda. Rechaza el silencio, porque Whisper inventa frases. Prueba: `python tests/test_voice.py`. |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 
 Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale. Además, los cambios (POST, PUT, PATCH, DELETE) que pide otra página web se rechazan con 403 (`solo_desde_jarvis`, por `Sec-Fetch-Site`).
@@ -156,6 +157,10 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 **Agregar un endpoint:** editar `api/app.py` (ruta bajo `/api/...`, reutilizar el `client` de httpx compartido), y luego `systemctl --user restart jarvis-api`. Si hace falta una librería nueva: añadirla a `api/requirements.txt` y `.venv/bin/pip install -r api/requirements.txt`.
 
 **Agregar una clave de API:** ponerla en `api/.env` como `NOMBRE=valor`, leerla con `os.environ["NOMBRE"]`, y `systemctl --user restart jarvis-api`.
+
+**Voz:** el botón de micrófono es `crearVoz()` (`assets/voice.js`), hoy solo en el panel. Lo dictado se envía solo con `voz: true`, y `POR_VOZ` (`chat.py`) le pide al modelo que pregunte si no tiene coherencia. El servicio `jarvis-voice` usa `~/.local/share/jarvis-voice/`, que no está en git:
+- `whisper-server`: whisper.cpp 1.9.6 compilado en un contenedor, porque el paquete de Fedora arrastra 1 GB para tarjetas gráficas. Con el código en `./src`: `podman run --rm --security-opt label=disable -v ./src:/src -w /src registry.fedoraproject.org/fedora:45 bash -c "dnf -qy install gcc-c++ cmake make git-core; cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF; cmake --build build -j4 --target whisper-server"`.
+- `ggml-small-q8_0.bin`: de `huggingface.co/ggerganov/whisper.cpp`. Medido el 30 dic 2026: 3 s por frase y 460 MB. `base` tarda la mitad, pero falló 2 de 6 frases.
 
 **Cambiar el Caddyfile:** `systemctl --user reload jarvis-web`.
 

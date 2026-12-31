@@ -1,0 +1,13 @@
+[Unit]
+Description=JARVIS voz a texto (Whisper en 127.0.0.1:8178)
+
+[Service]
+# Cómo se compila y de dónde sale el modelo: CLAUDE.md, «Voz».
+# -ac 768: solo oye los primeros 15 s, pero tarda la mitad (3 s por frase). api/app.py no acepta más largo.
+ExecStart=%h/.local/share/jarvis-voice/whisper-server -m %h/.local/share/jarvis-voice/ggml-small-q8_0.bin --host 127.0.0.1 --port 8178 -t 4 -l es -ac 768
+Restart=on-failure
+RestartSec=5
+MemoryMax=700M
+
+[Install]
+WantedBy=default.target

@@ -1,8 +1,10 @@
 package mx.jarvis.panel;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
@@ -23,6 +25,7 @@ public class Panel extends Activity {
   private WebView web;
   private View menu;
   private TextView titulo, detalle;
+  private PermissionRequest pideMicro;   // espera a que el dueño conteste a Android
   private boolean fallo, cargando;   // onPageFinished también llega tras un error, o si el panel se recarga solo
 
   @Override protected void onCreate(Bundle estado) {
@@ -71,7 +74,23 @@ public class Panel extends Activity {
         verPanel();
       }
     });
+    web.setWebChromeClient(new WebChromeClient() {   // el micrófono, y solo para la página de JARVIS
+      @Override public void onPermissionRequest(PermissionRequest r) {
+        if (!esJarvis(r.getOrigin()) || r.getResources().length != 1 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r.getResources()[0])) { r.deny(); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { r.grant(r.getResources()); return; }
+        if (pideMicro != null) pideMicro.deny();
+        pideMicro = r;
+        requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
+      }
+      @Override public void onPermissionRequestCanceled(PermissionRequest r) { if (r == pideMicro) pideMicro = null; }
+    });
     ((FrameLayout) menu.getParent()).addView(web, 0);
+  }
+
+  @Override public void onRequestPermissionsResult(int codigo, String[] permisos, int[] dados) {
+    if (pideMicro == null) return;
+    if (dados.length > 0 && dados[0] == PackageManager.PERMISSION_GRANTED) pideMicro.grant(pideMicro.getResources()); else pideMicro.deny();
+    pideMicro = null;
   }
 
   private boolean esJarvis(Uri u) {

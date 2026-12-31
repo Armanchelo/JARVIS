@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="mx.jarvis.panel">
   <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <application android:label="JARVIS" android:icon="@drawable/icon" android:allowBackup="false"
       android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
     <activity android:name=".Panel" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorLandscape"

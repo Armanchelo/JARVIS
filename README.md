@@ -173,10 +173,11 @@ La API guarda copias temporales de casi todo, para no pedir lo mismo en cada vis
 
 El código pasa de una a otra por GitHub. Los datos no viajan.
 
-En el servidor hay dos servicios:
+En el servidor hay tres servicios:
 
 - `jarvis-web`: Caddy. Si falla, no abre nada.
 - `jarvis-api`: Python. Si falla, las páginas abren sin datos.
+- `jarvis-voice`: Whisper, convierte en texto lo que se dicta en la tablet, sin que el audio salga de casa. Si falla, solo se pierde el micrófono.
 
 El servidor tiene 4 GB de memoria, así que se evita todo lo pesado: por eso SQLite y páginas sin frameworks.
 

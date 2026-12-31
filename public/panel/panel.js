@@ -80,6 +80,7 @@ const tarea = (nombre, t, detalle, clase = '') => {
   h('i', { class: 'casilla' }), h('span', {}, t.texto, detalle && h('small', {}, detalle)));
 };
 const platica = crearPlatica({
+  voz: true,
   enReposo: () => quieta(),
   pinta() { if (enRueda && !quieta()) { refrescar(); programar(); } },
   cambio() {                                                                   // JARVIS pudo tocar cualquiera de estos
@@ -175,7 +176,7 @@ const SECTORES = [
 // ---------------------------------------------------------------- Ajustes de este equipo
 const ROTAR = [[0, 'No'], [10, 'Cada 10 s'], [20, 'Cada 20 s'], [60, 'Cada minuto']];
 const DESCANSO = [[60, 'Tras 1 min'], [300, 'Tras 5 min'], [900, 'Tras 15 min'], [0, 'Nunca']];
-const DE_FABRICA = { orden: SECTORES.map(s => s.id), fuera: ['notas', 'platica'], rotar: 20, descanso: 300 };  // notas: a la vista de quien pase; plática: hasta que tenga voz
+const DE_FABRICA = { orden: SECTORES.map(s => s.id), fuera: ['notas'], rotar: 20, descanso: 300 };  // notas: a la vista de quien pase
 let guardado;
 try { guardado = JSON.parse(localStorage.getItem('panel')); } catch { /* sin almacenamiento o dañado: los de fábrica */ }
 const ajustes = revisarAjustes(guardado, DE_FABRICA, ROTAR.map(o => o[0]), DESCANSO.map(o => o[0]));

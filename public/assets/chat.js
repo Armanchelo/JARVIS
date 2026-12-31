@@ -84,7 +84,7 @@ export async function preguntar(platica, mensajes, buscar, signal) {
   const posicion = buscar ? {} : await posicionParaEnviar();
   // Con pláticas larguísimas basta el final; el servidor recorta aún más.
   const r = await api('POST', '/platica', {
-    mensajes: mensajes.slice(-200).map(m => ({ role: m.role, content: conAdjunto(m), eventos: eventosDe(m) })), platica, buscar, ...posicion,
+    mensajes: mensajes.slice(-200).map(m => ({ role: m.role, content: conAdjunto(m), eventos: eventosDe(m), voz: m.voz })), platica, buscar, ...posicion,
   }, signal);
   return { role: 'assistant', content: r.texto, buscar, fuentes: r.fuentes, citadas: r.citadas, busquedas: r.busquedas, acciones: r.acciones, con_archivos: r.con_archivos };
 }

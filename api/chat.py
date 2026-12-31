@@ -368,14 +368,23 @@ async def _pedir(client: httpx.AsyncClient, cuerpo: dict, espera: int) -> dict:
         raise ErrorModelo("El modelo mandó una respuesta que no entiendo.")
 
 
+POR_VOZ = """\
+El último mensaje se dictó y lo escribió un programa que a veces oye mal: puede traer palabras cambiadas o mal cortadas. \
+Si se entiende a pesar del error, atiéndalo sin comentarlo. Si no tiene coherencia, o el error cambia qué habría que \
+hacer, no adivine ni use herramientas que cambien algo: diga en una frase qué entendió y pregunte."""
+
+
 def armar_historial(mensajes: list[dict]) -> list[dict]:
     """Agrega tras cada respuesta lo que de verdad pasó con sus acciones (hechas, deshechas, sin confirmar)."""
     salida = []
-    for m in mensajes[-MAX_HISTORIAL:]:
+    ultimos = mensajes[-MAX_HISTORIAL:]
+    for m in ultimos:
         salida.append({"role": m["role"], "content": m["content"]})
         if m.get("eventos"):
             salida.append({"role": "developer", "content": "Registro de la página, no lo repita ni lo imite: "
                            + json.dumps(m["eventos"], ensure_ascii=False)})
+    if ultimos[-1].get("voz"):
+        salida.append({"role": "developer", "content": POR_VOZ})
     return salida
 
 

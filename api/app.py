@@ -18,6 +18,7 @@ import asyncio
 import functools
 import gzip
 import html
+import io
 import json
 import math
 import os
@@ -31,6 +32,7 @@ import threading
 import time
 import unicodedata
 import uuid
+import wave
 from contextlib import asynccontextmanager, closing
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -387,6 +389,7 @@ class Mensaje(BaseModel):
     role: Literal["user", "assistant"]  # nunca "system": ese lo arma el servidor
     content: str = Field(min_length=1, max_length=20000)
     eventos: list[str] = Field([], max_length=50)  # qué pasó con las acciones de esa respuesta
+    voz: bool | None = None  # se dictó: pudo oírse mal
 
 
 class Posicion(BaseModel):
@@ -446,6 +449,56 @@ async def platicar(p: Platica) -> dict:
         raise HTTPException(502, "El modelo no alcanzó a contestar. Intente de nuevo.")
     return {"texto": r["texto"], "fuentes": r["fuentes"], "citadas": r["citadas"], "busquedas": uso["busquedas"],
             "acciones": r["acciones"], "con_archivos": con_archivos(p.platica)}
+
+
+# ------------------------------------------------------------------------- Voz
+
+VOZ_URL = os.environ.get("WHISPER_URL", "http://127.0.0.1:8178")  # systemd/jarvis-voice.service
+VOZ_HZ = 16000
+MAX_VOZ = 15 * VOZ_HZ * 2  # bytes: más de 15 s no los oye completos (ver -ac en el servicio)
+VOLUMEN_MINIMO = 260  # de 32768. En la tablet, el cuarto en silencio llega a 145 y la voz pasa de 2500
+
+
+def _hay_voz(pcm: bytes) -> bool:
+    """Si hay al menos 0.3 s con volumen de voz. En silencio, Whisper inventa frases y se enviarían solas."""
+    muestras, tramo = memoryview(pcm).cast("h"), VOZ_HZ // 10
+    fuertes = sum(math.sqrt(sum(x * x for x in muestras[i:i + tramo]) / tramo) > VOLUMEN_MINIMO
+                  for i in range(0, len(muestras) - tramo + 1, tramo))
+    return fuertes >= 3
+
+
+@app.post("/api/voz")
+async def transcribir(request: Request) -> dict:
+    """Convierte en texto un WAV mono de 16 bits y 16 kHz, de hasta 15 s. El audio no se guarda."""
+    cuerpo = bytearray()
+    async for trozo in request.stream():
+        cuerpo += trozo
+        if len(cuerpo) > MAX_VOZ + 1024:
+            raise HTTPException(413, "El mensaje es muy largo. Hable 15 segundos como máximo.")
+    try:
+        with wave.open(io.BytesIO(cuerpo)) as w:
+            if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, VOZ_HZ):
+                raise wave.Error
+            pcm = w.readframes(w.getnframes())
+        pcm = pcm[:len(pcm) // 2 * 2]
+    except (wave.Error, EOFError):
+        raise HTTPException(415, "El audio debe ser WAV mono de 16 bits a 16 kHz.")
+    if not await asyncio.to_thread(_hay_voz, pcm):
+        raise HTTPException(422, "No se oyó nada. Hable más cerca del micrófono.")
+    try:
+        r = await client.post(f"{VOZ_URL}/inference", files={"file": ("voz.wav", bytes(cuerpo), "audio/wav")},
+                              data={"language": "es", "temperature": "0", "temperature_inc": "0", "response_format": "json"}, timeout=30)
+        texto = r.raise_for_status().json()["text"]
+    except httpx.TimeoutException:
+        raise HTTPException(504, "Tardé demasiado en entender el audio. Intente de nuevo.")
+    except httpx.ConnectError:
+        raise HTTPException(503, "El servicio de voz está apagado.")
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        raise HTTPException(502, "El servicio de voz falló.")
+    texto = " ".join(re.sub(r"\[[^\]]*\]", " ", texto).split())  # «[MÚSICA]» no lo dijo nadie
+    if not re.search(r"\w", texto):
+        raise HTTPException(422, "No entendí lo que dijo. Intente de nuevo.")
+    return {"texto": texto}
 
 
 # -------------------------------------------------------------------- Archivos

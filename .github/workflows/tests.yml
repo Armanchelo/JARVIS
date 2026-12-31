@@ -27,8 +27,10 @@ jobs:
         if: runner.os == 'Linux'
       - run: python tests/test_tools.py
       - run: python tests/test_files.py
+      - run: python tests/test_voice.py
       - run: python api/chat.py
       - run: python api/windows_status.py
       - run: node tests/markdown.mjs
       - run: node tests/search-request.mjs
       - run: node tests/panel.mjs
+      - run: node tests/voice.mjs
