@@ -229,7 +229,10 @@ async def main():
 async def variables():
     async def corre(herramienta_, **args):
         return await ejecutar(herramienta_, json.dumps(args))
-    tools.SHPARRO = app.RAIZ.parent / "SHParro" / "tools.json"
+    tools.SHPARRO = Path(tempfile.mkdtemp()) / "tools.json"  # inventado: en GitHub no está el repo de SHParro
+    tools.SHPARRO.write_text(json.dumps([{"id": i, "name": i, "shortName": i, "description": "d"} for i in ("stakeout", "armaps", "rpp")]), "utf-8")
+    (tools.SHPARRO.parent / "docs").mkdir()
+    (tools.SHPARRO.parent / "docs" / "user-guide.md").write_text("**Variables:** pasan de una a otra.\n\n## stakeout\nReplantea.", "utf-8")
     utm = {"kind": "utm", "zone": 13, "datum": "itrf2008"}
     punto = lambda i: {"id": f"V-{i}", "name": f"V-{i}", "n": 3170000.25 + i, "e": 400000.5, "heights": [
         {"value": 1400 + i, "type": "orthometric"}, {"value": 1375 + i, "type": "ellipsoidal"}]}

@@ -29,6 +29,7 @@ jobs:
       - run: python tests/test_files.py
       - run: python tests/test_calendar.py
       - run: python tests/test_alarms.py
+      - run: python tests/test_variables.py
       - run: python tests/test_voice.py
       - run: python tests/test_profile.py
       - run: python api/chat.py
