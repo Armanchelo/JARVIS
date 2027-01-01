@@ -35,3 +35,4 @@ jobs:
       - run: node tests/search-request.mjs
       - run: node tests/panel.mjs
       - run: node tests/voice.mjs
+      - run: node tests/speech.mjs

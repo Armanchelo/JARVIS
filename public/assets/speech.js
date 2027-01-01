@@ -1,0 +1,99 @@
+// JARVIS lee sus respuestas en voz alta: aquí se limpia el texto, se parte en frases y se tocan una tras otra. El audio lo hace api/speak.py.
+
+import { h } from './common.js';
+import { arbol } from './markdown.js';
+import { aWav } from './voice.js';
+
+const MAXIMO = 300;                                                            // letras: unos 20 s. El resto queda en pantalla
+const CORTA = 60;                                                              // las frases más cortas se juntan con la que sigue
+const ESPERA = 40e3;
+const BLOQUES = ['p', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'br', 'hr'];
+
+/** Lo que se lee de una respuesta en Markdown, en trozos. Tablas, código y direcciones no se leen. */
+export function frases(md) {
+  let falta = false;
+  const decir = x => {
+    if (typeof x === 'string') return x;
+    const [etiqueta, ...resto] = x, texto = () => resto.filter(y => y.constructor !== Object).map(decir).join('');
+    if (etiqueta === 'pre' || etiqueta === 'div' || etiqueta === 'a' && resto[0].href === resto[1]) { falta = true; return etiqueta === 'a' ? '' : '\n'; }
+    return BLOQUES.includes(etiqueta) ? `\n${texto()}\n` : texto();
+  };
+  const partir = new Intl.Segmenter('es', { granularity: 'sentence' });
+  const todas = arbol(md).map(decir).join('').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').split('\n')
+    .map(l => l.replace(/\s+/g, ' ').trim()).filter(l => /[\p{L}\p{N}]/u.test(l)).map(l => /[.!?…:;,]["»”)]*$/.test(l) ? l : `${l}.`)
+    .flatMap(l => [...partir.segment(l)].map(s => s.segment.trim()));
+  const trozos = [];
+  let total = 0;
+  for (let f of todas) {
+    if (total + f.length > MAXIMO) {
+      falta = true;
+      if (total) break;
+      f = `${f.slice(0, MAXIMO).replace(/\s+\S*$/, '')}…`;
+    }
+    total += f.length;
+    if (trozos.length && trozos.at(-1).length < CORTA) trozos.push(`${trozos.pop()} ${f}`); else trozos.push(f);
+  }
+  if (falta) trozos.push(trozos.length ? 'El resto está en pantalla.' : 'La respuesta está en pantalla.');
+  return trozos;
+}
+
+async function pedir(texto, signal) {
+  const r = await fetch('/api/hablar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto }), signal });
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `No se pudo hablar (${r.status}).`);
+  return r.blob();
+}
+
+/** Bocina: enciende o apaga la voz en este equipo y, mientras habla, la calla. */
+export function crearHabla({ avisar }) {
+  const audio = new Audio();                                                   // siempre el mismo: el iPhone y la tablet solo dejan sonar al que ya sonó con un toque
+  let activa = localStorage.getItem('hablar') === 'si', turno = null, mudo;
+  const boton = h('button', { type: 'button', class: 'globo bocina', onclick() {
+    if (turno) return callar();
+    activa = !activa; localStorage.setItem('hablar', activa ? 'si' : 'no'); preparar(); marcar();
+  } });
+  function marcar() {
+    boton.setAttribute('aria-pressed', String(activa)); boton.title = turno ? 'Callar' : 'Leer las respuestas en voz alta'; boton.setAttribute('aria-label', boton.title);
+    boton.innerHTML = `<svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="${turno ? 'M5.500 5.500h13v13h-13z' : `M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z${activa ? 'M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11' : 'M16 9.500l5 5M21 9.500l-5 5'}`}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+  /** Se llama dentro de un toque: suena un instante en silencio para que después el navegador deje hablar. */
+  function preparar() {
+    if (!activa || turno) return;
+    audio.src = mudo ??= URL.createObjectURL(new Blob([aWav(new Float32Array(800))], { type: 'audio/wav' }));
+    audio.play().catch(() => {});
+  }
+  function callar() { if (!turno) return; turno.abort(); turno = null; audio.pause(); marcar(); }
+  async function tocar(sonido, signal) {
+    signal.throwIfAborted();
+    const url = URL.createObjectURL(sonido);
+    try {
+      const fin = new Promise((ok, mal) => {
+        audio.onended = ok; audio.onerror = () => mal(new Error('No se pudo reproducir la voz.'));
+        signal.addEventListener('abort', () => mal(signal.reason), { once: true });
+      });
+      audio.src = url;
+      await Promise.all([audio.play(), fin]);
+    } finally { audio.onended = audio.onerror = null; URL.revokeObjectURL(url); }
+  }
+  async function di(md) {
+    callar();
+    const trozos = activa && !document.hidden ? frases(md) : [];
+    if (!trozos.length) return;
+    const mio = turno = new AbortController(), reloj = setTimeout(() => mio.abort(new Error('La voz de JARVIS no respondió.')), ESPERA);
+    marcar();
+    try {
+      let sigue = pedir(trozos[0], mio.signal);
+      for (let i = 0; i < trozos.length; i++) {
+        const sonido = await sigue;
+        clearTimeout(reloj);
+        sigue = trozos[i + 1] && pedir(trozos[i + 1], mio.signal);             // la que sigue se prepara mientras suena esta
+        sigue?.catch(() => {});
+        await tocar(sonido, mio.signal);
+      }
+    } catch (e) {
+      if (turno === mio) avisar(e.name === 'NotAllowedError' ? 'El navegador no dejó sonar la voz.' : e instanceof TypeError ? 'JARVIS no pudo hablar: se cortó la conexión.' : e.message);
+    } finally { clearTimeout(reloj); if (turno === mio) { turno = null; marcar(); } }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) callar(); });
+  marcar();
+  return { boton, di, callar, preparar, hablando: () => !!turno };
+}

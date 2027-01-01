@@ -83,6 +83,7 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | `/api/platica/permisos`, `/api/platica/permisos/{id}` | GET: lo que la plática puede hacer con cada tema. PUT `{nivel}` (0 nada, 1 leer, 2 leer y cambiar); 422 si el tema no lo admite. Sin Internet, `/api/platica` con `buscar` da 403. Sin permiso de guardar en Memoria tampoco hay resúmenes. |
 | `/api/archivos`, `/api/archivos/{nombre}`, `/api/archivos/{ruta}/texto` | Archivos que lee la plática, en `~/Documentos/JARVIS/Originales/` (`FILES_DIR`). GET lista; PUT guarda un adjunto (cuerpo crudo, máx. 25 MB) y nunca reemplaza: agrega «(2)»; GET `texto?desde=` da el contenido por partes y dice cuál sigue. No hay ruta para cambiar ni borrar. |
 | `/api/voz` | POST con un WAV mono de 16 kHz (máx. 15 s): lo convierte en texto con Whisper, en `127.0.0.1:8178` (`WHISPER_URL`). El audio no se guarda. Rechaza el silencio, porque Whisper inventa frases. Prueba: `python tests/test_voice.py`. |
+| `/api/hablar` | POST `{texto}` (máx. 500 letras): lo lee con la voz de JARVIS y devuelve un WAV. Lo hace `api/speak.py`, en `127.0.0.1:8179` (`SPEECH_URL`). Antes, `_como_se_dice` escribe pesos, decimales y a. m. como se dicen en México. No se guarda nada. |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 
 Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale. Además, los cambios (POST, PUT, PATCH, DELETE) que pide otra página web se rechazan con 403 (`solo_desde_jarvis`, por `Sec-Fetch-Site`).
@@ -110,6 +111,8 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `api/app.py` | Backend FastAPI. Todas las rutas empiezan con `/api/`. |
 | `api/chat.py` | Personalidad (reglas y perillas), perfil, precios y llamada al modelo. Autoprueba: `python chat.py`. |
 | `api/tools.py` | Herramientas de la plática: cada una llama a una ruta de la API. Para agregar una, escribir la función y su entrada en `DEFINICIONES`; lo que cambie datos debe poder deshacerse, y borrar solo se propone. Lo que el chat sabe de SHParro sale de `tools.json` y `docs/user-guide.md` de ese repo. Prueba: `python tests/test_tools.py`. |
+| `api/speak.py` | La voz de JARVIS (NeuTTS). Corre aparte de la API, con su propio entorno. |
+| `public/assets/speech.js` | Lo que se lee de una respuesta, y el botón de bocina. Prueba: `node tests/speech.mjs`. |
 | `api/windows_status.py` | Lecturas de `/api/sistema` en Windows. Autoprueba: `python windows_status.py`. |
 | `api/extract.py` | Saca el texto de PDF (`pdftotext`), Word, Excel (`openpyxl`), CSV, texto y código. La API lo corre como proceso aparte con límite de memoria y de tiempo. Prueba: `python tests/test_files.py`. |
 | `api/requirements.txt` | Dependencias de Python (se instalan en `.venv/`). |
@@ -134,6 +137,13 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 - `whisper-server`: whisper.cpp 1.9.6 compilado en un contenedor, porque el paquete de Fedora arrastra 1 GB para tarjetas gráficas. Con el código en `./src`: `podman run --rm --security-opt label=disable -v ./src:/src -w /src registry.fedoraproject.org/fedora:45 bash -c "dnf -qy install gcc-c++ cmake make git-core; cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF; cmake --build build -j4 --target whisper-server"`.
 - `ggml-small-q8_0.bin`: de `huggingface.co/ggerganov/whisper.cpp`. Medido el 30 dic 2026: 3 s por frase y 460 MB. `base` tarda la mitad, pero falló 2 de 6 frases.
 
+**Hablar:** la bocina es `crearHabla()` (`assets/speech.js`), en la portada y el panel. Empieza apagada y cada equipo recuerda la suya (`localStorage`). Lee unas 300 letras y calla al tocar el micrófono, porque la tablet no cancela el eco. El servicio `jarvis-speech` usa `~/.local/share/jarvis-speech/`, que no está en git; en la PC es la misma carpeta y `start.bat` lo arranca:
+- `voice.mtv` y `voice.txt`: la voz y lo que dice su grabación. Es una voz inventada con IA; se sacó de los segundos 28 a 35.4 de `New Voice.wav` con `tts.add_voice(..., save_as=...)`.
+- `model/`: `config.json`, `neutts-backbone-q8_0.gguf`, `neutts-decoder-q8_0.gguf` y `LICENSE`, de `huggingface.co/neuphonic/neutts-mini-1`. Pide aceptar la licencia con una cuenta, así que se copian desde la PC.
+- `.venv/`: `python3 -m venv .venv && .venv/bin/pip install neutts==2.1.0`.
+- Instalar en `jarvis`, después de `git pull`: crear la carpeta y su `.venv` allá; copiar `model/`, `voice.mtv` y `voice.txt` desde la PC con `scp -r` (el `.venv` de Windows no sirve); `ln -s ~/Projects/JARVIS/systemd/jarvis-speech.service ~/.config/systemd/user/`; `systemctl --user daemon-reload`; `systemctl --user enable --now jarvis-speech` y `systemctl --user restart jarvis-api`.
+- Medido en `jarvis` el 31 dic 2026, con Whisper encendido: 200 MB y 1 s por cada 6 s de voz. Se descartó Pocket TTS: no se parecía, hablaba mal y era lento.
+
 **Cambiar el Caddyfile:** `systemctl --user reload jarvis-web`.
 
 **Probar en local:** `curl 127.0.0.1:8080/` y `curl 127.0.0.1:8080/api/salud`. Documentación interactiva de la API en `/api/docs`.
@@ -148,7 +158,7 @@ tailscale serve status
 ## Restricciones del equipo
 
 - **Hardware:** Lenovo IdeaPad 81H9, Ryzen 5 2500U, **4 GB de RAM** (3.4 GB útiles), NVMe de 128 GB con btrfs. La memoria es el recurso escaso: evita dependencias pesadas (Node con bundlers, bases de datos servidor, contenedores) salvo que el dueño lo pida. Para guardar datos, prefiere archivos JSON o SQLite.
-- Los servicios tienen `MemoryMax` (API 300 MB, web 200 MB, voz 700 MB).
+- Los servicios tienen `MemoryMax` (API 300 MB, web 200 MB, voz 700 MB, habla 500 MB).
 - **Batería al 49% de salud:** el modo conservación de Lenovo (carga limitada a ~60%) debe seguir activado. Lo aplica `/etc/tmpfiles.d/ideapad-conservation.conf`.
 - **Suspensión desactivada:** `sleep/suspend/hibernate.target` están enmascarados y logind ignora la tapa (`/etc/systemd/logind.conf.d/servidor.conf`). Con el escritorio encendido, KDE (`~/.config/powerdevilrc`, perfil AC) tampoco hace nada al cerrar la tapa o por inactividad.
 - **Red:** Wi-Fi Realtek RTL8821CE con señal débil. Para estabilidad se recomienda el adaptador USB de Ethernet.
@@ -157,7 +167,7 @@ tailscale serve status
 ## Deshacer el modo servidor
 
 ```bash
-systemctl --user disable --now jarvis-web jarvis-api jarvis-voice
+systemctl --user disable --now jarvis-web jarvis-api jarvis-voice jarvis-speech
 tailscale serve reset
 sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target
 sudo rm /etc/systemd/logind.conf.d/servidor.conf /etc/tmpfiles.d/ideapad-conservation.conf

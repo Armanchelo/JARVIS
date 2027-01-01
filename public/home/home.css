@@ -117,7 +117,9 @@ textarea::placeholder, input::placeholder { color: var(--medio); opacity: 1; }
 #platica { position: fixed; left: 47vw; right: 5vw; top: 64px; bottom: calc(104px + var(--teclado, 0px) + var(--crece, 0px)); max-width: 780px; padding-top: 4vh; display: flex; flex-direction: column; } #platica[hidden] { display: none; }
 #platica header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; min-height: 64px; margin-bottom: 18px; } #platica h1 { font-size: 36px; transition: padding .4s; }
 .con-mensajes #platica h1 { padding-left: 76px; }
-#opciones { display: flex; gap: 6px; } #opciones > * { height: 44px; padding: 0 16px; border-radius: 22px; color: var(--medio); line-height: 44px; } #opciones > :hover { color: var(--texto); background: #10202d; }
+#opciones { display: flex; gap: 6px; } #opciones > * { height: 44px; padding: 0 16px; border-radius: 22px; color: var(--medio); line-height: 44px; } #opciones > .bocina { width: 44px; padding: 0; display: grid; place-items: center; } .bocina svg { width: 24px; height: 24px; display: block; } #opciones > .bocina[aria-pressed=true] { color: var(--cian); }
+.movil #opciones > * { padding: 0 12px; } .movil #terminar { width: min-content; overflow: hidden; }   /* en el teléfono solo cabe «Nueva» */
+#opciones > :hover { color: var(--texto); background: #10202d; }
 #mensajes { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 0 0 24px; list-style: none; mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
 #mensajes > li { overflow-wrap: anywhere; animation: entra .3s cubic-bezier(.2, .8, .2, 1) backwards; } #mensajes > li + li { margin-top: 20px; }
 #mensajes .mio { width: fit-content; max-width: 85%; margin-left: auto; padding: 12px 20px; border-radius: 22px 22px 4px 22px; background: #12304a; white-space: pre-wrap; }

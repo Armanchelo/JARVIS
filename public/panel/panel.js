@@ -88,6 +88,7 @@ const platica = crearPlatica({
     refrescar(); actualizar();
   },
 });
+platica.nodos[3].firstChild.after(platica.bocina);
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 
 const minutos = iso => { const [hh, mm] = iso.slice(11, 16).split(':'); return 60 * hh + +mm; };

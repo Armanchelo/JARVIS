@@ -4,6 +4,7 @@ import { crearAdjunto, ejecutarAccion, fuentes, preguntar, resumir } from '../as
 import { h } from '../assets/common.js';
 import { markdown } from '../assets/markdown.js';
 import { pideBusqueda } from '../assets/search-request.js';
+import { crearHabla } from '../assets/speech.js';
 import { crearVoz } from '../assets/voice.js';
 
 const ESPERA = 180e3;                                                          // con herramientas, el modelo contesta varias veces
@@ -27,11 +28,12 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
   const forma = h('form', { onsubmit: pregunta }, globo, inp, enviar);
   const adjunto = adjuntos ? crearAdjunto({ zona: forma, avisar: t => avisar(t), cambio: () => barra() }) : null;
   if (adjunto) { forma.prepend(adjunto.nodos[0]); globo.after(...adjunto.nodos.slice(1)); }
-  const micro = voz ? crearVoz({ avisar: t => avisar(t), cambio() { barra(); pinta(); },
+  const micro = voz ? crearVoz({ avisar: t => avisar(t), cambio() { if (micro?.estado() === 'abriendo') { habla.callar(); habla.preparar(); } barra(); pinta(); },   // no oye mientras habla: la tablet no cancela el eco
     listo(texto) { inp.value = texto; dictado = true; barra(); forma.requestSubmit(); } }) : null;
   if (micro) enviar.before(micro.boton);
   const falla = h('p', { class: 'falla', role: 'status', hidden: true });                       // aquí y no en el panel: si se cambia de herramienta, al volver sigue
   const avisar = texto => { falla.textContent = texto; falla.hidden = !texto; };
+  const habla = crearHabla({ avisar: t => { if (falla.hidden) avisar(t); } });
   const nodos = [terminar, lista, falla, forma];
 
   const buscar = () => !adjunto?.hay() && (manual || pideBusqueda(inp.value));  // archivos e internet nunca van juntos
@@ -73,13 +75,15 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
     const texto = inp.value.trim(), conBusqueda = buscar(), eraManual = manual, voz = dictado, archivo = adjunto?.ruta();
     if (!texto || esperando || micro?.estado() || adjunto?.subiendo()) return;
     if (!mensajes.length) id = Date.now();
+    habla.callar(); habla.preparar();
     mensajes.push({ role: 'user', content: texto, archivo, voz });
     adjunto?.poner(null); inp.value = ''; manual = dictado = false; esperando = conBusqueda ? 'Buscando en internet…' : 'Pensando…';
     if (matchMedia('(hover: none)').matches) inp.blur();                       // baja el teclado para leer la respuesta
     avisar(''); pintar();
+    let leer = '';
     try {
       const r = await preguntar(id, mensajes, conBusqueda, AbortSignal.timeout(ESPERA));
-      mensajes.push(r); avisar(r.aviso ?? '');
+      mensajes.push(r); leer = r.content; avisar(r.aviso ?? '');
       if (r.acciones.length) cambio();
     } catch (err) {                                                            // sin respuesta no cuenta: el texto vuelve para reintentar
       mensajes.pop(); inp.value = texto; manual = eraManual; dictado = voz; if (archivo) adjunto.poner({ nombre: archivo, ruta: archivo });
@@ -89,7 +93,9 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
     esperando = '';
     const ida = mensajes.at(-1)?.acciones?.find(a => a.metodo === 'IR' && !a.usada);
     if (ida && llevar()) { ida.usada = true; ejecutarAccion(ida); }
-    if (enReposo()) cerrar(); else pintar();
+    if (enReposo()) return cerrar();
+    pintar();
+    if (leer) habla.di(leer);
   }
 
   function guardar() {
@@ -99,14 +105,14 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
   }
   function cerrar() {
     if (esperando) return;                                                     // al llegar la respuesta se vuelve a revisar
-    micro?.cancelar(); guardar();
+    micro?.cancelar(); habla.callar(); guardar();
     mensajes = []; resumidos = 0; inp.value = ''; manual = dictado = false; adjunto?.poner(null); avisar(''); pintar();
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) { micro?.cancelar(); guardar(); } });
 
   return {
-    nodos, pintar, cerrar, alUltimo, inp, hay: () => mensajes.length > 0,
-    esperando: () => !!(esperando || micro?.estado()),
+    nodos, bocina: habla.boton, callar: habla.callar, pintar, cerrar, alUltimo, inp, hay: () => mensajes.length > 0,
+    esperando: () => !!(esperando || micro?.estado() || habla.hablando()),
     enUso: () => !!(esperando || micro?.estado() || mensajes.length || inp.value || document.activeElement === inp),
     centro: () => micro?.estado() ? ['···', micro.estado() === 'oyendo' ? 'te escucho' : 'un momento'] : esperando ? ['···', 'pensando'] : mensajes.length ? [mensajes.length, mensajes.length === 1 ? 'mensaje' : 'mensajes'] : ['Hola', micro ? 'toca para hablarme' : 'toca para escribirme'],
   };

@@ -532,6 +532,56 @@ async def transcribir(request: Request) -> dict:
     return {"texto": texto}
 
 
+HABLA_URL = os.environ.get("SPEECH_URL", "http://127.0.0.1:8179")  # systemd/jarvis-speech.service
+
+
+def _como_se_dice(texto: str) -> str:
+    """Escribe importes, decimales y horas como se dicen en México: NeuTTS lee «$» como dólares y el punto como «coma»."""
+    def importe(m: re.Match) -> str:
+        entero, centavos, detras = m[1], m[2], (m[3] or "").strip()
+        moneda = "dólares" if m[0].startswith("US") or detras in ("USD", "dólares") else "pesos"
+        if detras in ("mil", "millones", "millón"):
+            return f"{entero}{centavos and '.' + centavos or ''} {detras} {'' if detras == 'mil' else 'de '}{moneda}"
+        if centavos and len(centavos) > 2:  # un tipo de cambio: 18.4052
+            return f"{entero}.{centavos} {moneda}"
+        if entero == "1":
+            cantidad = {"pesos": "un peso", "dólares": "un dólar"}[moneda]
+        else:
+            cantidad = f"{entero} {'de ' if int(entero) and int(entero) % 10**6 == 0 else ''}{moneda}"
+        return cantidad + (f" con {int(centavos.ljust(2, '0'))} centavos" if centavos and int(centavos) else "")
+
+    def decimal(m: re.Match) -> str:
+        entero, cifras, mas = m.groups()
+        if mas:  # 127.0.0.1 o una versión
+            return m[0]
+        return f"{entero} punto " + (" ".join(cifras) if cifras[0] == "0" or len(cifras) > 3 else cifras)
+
+    texto = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", texto)
+    texto = re.sub(r"(?:US)?\$\s?(\d+)(?:\.(\d+))?(\s(?:MXN|USD|pesos|dólares|mil|millones|millón)\b)?", importe, texto)
+    texto = re.sub(r"(\d+)\.(\d+)((?:\.\d+)*)", decimal, texto)
+    texto = re.sub(r"\b([ap])\.\s?m\.(\s*$|\s+(?=[A-ZÁÉÍÓÚÑ¿¡]))?",
+                   lambda m: {"a": "a eme", "p": "pe eme"}[m[1]] + ("" if m[2] is None else "." + m[2]), texto)
+    return texto.replace("SHParro", "Shaparro")
+
+
+class Hablar(BaseModel):
+    texto: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/hablar")
+async def hablar(p: Hablar) -> Response:
+    """Lee un texto corto con la voz de JARVIS y devuelve un WAV. No se guarda nada."""
+    try:
+        r = await client.post(HABLA_URL, content=_como_se_dice(p.texto).encode(), timeout=30)
+        return Response(r.raise_for_status().content, media_type="audio/wav")
+    except httpx.TimeoutException:
+        raise HTTPException(504, "La voz de JARVIS tardó demasiado.")
+    except httpx.ConnectError:
+        raise HTTPException(503, "La voz de JARVIS está apagada.")
+    except httpx.HTTPError:
+        raise HTTPException(502, "La voz de JARVIS falló.")
+
+
 # -------------------------------------------------------------------- Archivos
 
 MAX_ARCHIVO = 25 * 1024 * 1024

@@ -148,6 +148,7 @@ El link de Tailscale (https://jarvis.taile903b4.ts.net/) siempre abre el **servi
    cd ~/Projects/JARVIS && git pull
    ```
    - Si cambió `api/app.py`: `systemctl --user restart jarvis-api`
+   - Si cambió `api/speak.py`: `systemctl --user restart jarvis-speech`
    - Si cambió `api/requirements.txt`: primero `.venv/bin/pip install -r api/requirements.txt`, luego el reinicio.
    - Si cambió el `Caddyfile`: `systemctl --user reload jarvis-web`
    - Los archivos de `public/` no requieren nada más.

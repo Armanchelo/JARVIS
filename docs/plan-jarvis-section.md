@@ -9,7 +9,7 @@ Un solo lugar para ver y configurar a JARVIS. Es una sección más de la portada
 | 1 (hecha) | Sección con Personalidad, Memoria y Uso | Media |
 | 2 (hecha) | Sobre mí: editar el perfil desde la página | Chica |
 | 3 (hecha) | Permisos por tema | Media |
-| 4 | Voz: cómo habla JARVIS | Cuando exista la voz |
+| 4 | Voz: cómo habla JARVIS | Media |
 
 ## Decidido con el dueño
 
@@ -35,7 +35,7 @@ Hecha el 31 dic 2026, en la rama `permissions`. Los temas y el nivel más alto d
 
 ## Fase 4. Voz
 
-Qué voz usa, velocidad, volumen, en qué equipos habla y horas de silencio.
+Qué voz usa, velocidad, volumen, en qué equipos habla y horas de silencio. Plan aparte: `plan-voice.md`.
 
 ## Cómo se revisa cada fase
 

@@ -373,12 +373,12 @@ function verPlatica(si, gira) {
   if (platicando === si) return;
   platicando = si; document.body.classList.toggle('platicando', si); $('#platica').hidden = !si; $('#hoja').inert = si;
   if (si) { document.body.classList.toggle('con-mensajes', platica.hay()); ajustarRenglones(); platica.alUltimo(); }
-  else { propia = false; if (!gira) pintar(true); }
+  else { propia = false; platica.callar(); if (!gira) pintar(true); }
   if (si) pintar();
 }
 function abrirPlatica() { if (platicando) return; history.pushState(null, '', '#platica'); propia = true; verPlatica(true); }
 function cerrarPlatica() { platica.inp.blur(); if (propia) history.back(); else { verPlatica(false); ruta(); } }
-$('#opciones').append(h('a', { href: '#jarvis/memoria' }, 'Memoria'), platica.nodos[0], h('button', { type: 'button', onclick: cerrarPlatica }, 'Cerrar'));
+$('#opciones').append(platica.bocina, h('a', { href: '#jarvis/memoria' }, 'Memoria'), platica.nodos[0], h('button', { type: 'button', onclick: cerrarPlatica }, 'Cerrar'));
 $('#platica').append(platica.nodos[1], platica.nodos[2]); $('#platicar').append(platica.nodos[3]);
 platica.nodos[3].lastChild.setAttribute('aria-label', 'Enviar'); platica.nodos[3].lastChild.innerHTML = svg('<path d="M5 12h14M13 6l6 6-6 6"/>');
 $('#hablar').onclick = () => { abrirPlatica(); platica.inp.focus(); };           // en el mismo toque: si no, el iPhone no saca el teclado

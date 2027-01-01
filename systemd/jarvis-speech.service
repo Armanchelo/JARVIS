@@ -1,0 +1,12 @@
+[Unit]
+Description=JARVIS texto a voz (NeuTTS en 127.0.0.1:8179)
+
+[Service]
+# Cómo se instala: CLAUDE.md, «Voz».
+ExecStart=%h/.local/share/jarvis-speech/.venv/bin/python %h/Projects/JARVIS/api/speak.py
+Restart=on-failure
+RestartSec=5
+MemoryMax=500M
+
+[Install]
+WantedBy=default.target

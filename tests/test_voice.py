@@ -1,4 +1,4 @@
-"""Autoprueba de la voz a texto: Whisper y el modelo simulados, sin red ni micrófono.
+"""Autoprueba de la voz: Whisper, NeuTTS y el modelo simulados, sin red ni micrófono.
 
     python tests/test_voice.py
 """
@@ -33,7 +33,7 @@ def wav(segundos: float, volumen: int, hz: int = 16000) -> bytes:
 
 
 async def main() -> None:
-    dice, pedidos = {"text": " Enciende la luz\n del cuarto. "}, []
+    dice, pedidos, habla = {"text": " Enciende la luz\n del cuarto. "}, [], 200
 
     def red(p: httpx.Request) -> httpx.Response:
         if p.url.path == "/inference":
@@ -41,6 +41,11 @@ async def main() -> None:
                 raise httpx.ConnectError("apagado")
             assert b'name="language"\r\n\r\nes' in p.content and b"RIFF" in p.content
             return httpx.Response(200, json=dice)
+        if p.url.port == 8179:
+            if habla is None:
+                raise httpx.ConnectError("apagado")
+            assert p.content.decode() == "Buenas noches, señor."
+            return httpx.Response(habla, content=b"RIFF")
         pedidos.append(json.loads(p.content))
         return httpx.Response(200, json={"output": [{"type": "message", "content": [{"type": "output_text", "text": "¿Cuál luz?"}]}],
                                          "usage": {"input_tokens": 1, "output_tokens": 1}})
@@ -64,6 +69,22 @@ async def main() -> None:
             assert (await voz(wav(2, 5000)))[0] == 502
             dice = None
             assert (await voz(wav(2, 5000)))[0] == 503
+
+            for escrito, dicho in (
+                ("Cuesta $1,250.50 y el dólar está en $18.40.", "Cuesta 1250 pesos con 50 centavos y el dólar está en 18 pesos con 40 centavos."),
+                ("Son $1, $200.00, $50 MXN, $1,000,000 y $30 USD.", "Son un peso, 200 pesos, 50 pesos, 1000000 de pesos y 30 dólares."),
+                ("Está en $18.4 o $18.4052.", "Está en 18 pesos con 40 centavos o 18 punto 4 0 5 2 pesos."),
+                ("Debe $2.5 millones y US$1.", "Debe 2 punto 5 millones de pesos y un dólar."),
+                ("Está a 3.5 km, a 1,250 m y a 0.05 de error. 12.", "Está a 3 punto 5 km, a 1250 m y a 0 punto 0 5 de error. 12."),
+                ("A las 10:30 a.m. o a las 7:00 p. m. Abra SHParro.", "A las 10:30 a eme o a las 7:00 pe eme. Abra Shaparro."),
+                ("La IP es 127.0.0.1", "La IP es 127.0.0.1")):
+                assert app._como_se_dice(escrito) == dicho, app._como_se_dice(escrito)
+            r = await c.post("/api/hablar", json={"texto": "Buenas noches, señor."})
+            assert (r.status_code, r.headers["content-type"], r.content) == (200, "audio/wav", b"RIFF")
+            for texto in ("", "a" * 501):
+                assert (await c.post("/api/hablar", json={"texto": texto})).status_code == 422
+            for habla, estado in ((500, 502), (None, 503)):
+                assert (await c.post("/api/hablar", json={"texto": "Buenas noches, señor."})).status_code == estado
 
             # Al modelo le llega el aviso solo si lo último se dictó.
             for marcas, avisa in (([True], True), ([None], False), ([True, None], False)):
