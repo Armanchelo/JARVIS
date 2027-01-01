@@ -1,5 +1,5 @@
 // Portada: un círculo graduado con las secciones; si una tiene más adentro, le sale un segundo círculo.
-import { CLIMA, api, cuandoTexto, duracion, h, haceTexto, lugarSismo } from '../assets/common.js';
+import { CLIMA, api, cuandoTexto, diasTexto, duracion, faltan, h, haceTexto, lugarSismo } from '../assets/common.js';
 import { faseLuna, siguiente, vuelta } from '../panel/logic.js';
 import { crearFondo, crearNube, formaNotas, formaSismos, proyectar } from './cloud.js';
 import { crearPlatica } from '../panel/chat.js';
@@ -35,6 +35,16 @@ function hojaCalendario() {
   return [c.falla && vacio(c.leido ? `No se pudo actualizar. Esto es de ${haceTexto(c.leido)}.` : 'No se pudo leer el calendario. Revise la dirección o la conexión.'),
     ...[...dias].flatMap(([d, filas]) => [h('h2', {}, diaDe(d)), ...filas]), !dias.size && c.leido && vacio('Nada en los próximos 30 días.')];
 }
+/** Un temporizador con su cuenta atrás, o una alarma que se prende y se apaga. */
+function alarma(a) {
+  const cambia = (...x) => api(...x).then(() => pedir(seccion()), () => estado(false));
+  if (a.tipo === 'temporizador') return h('div', { class: 'fila tarea' }, h('span', {}, a.texto || 'Temporizador', h('small', {}, `Termina a las ${horaDe(a.cuando)}`)), h('b', { 'data-fin': a.cuando }, faltan(a.cuando)),
+    h('button', { class: 'lapiz', title: 'Cancelar', 'aria-label': `Cancelar: ${a.texto || 'temporizador'}`, innerHTML: svg('<path d="M6 6l12 12M18 6L6 18"/>'), onclick: () => cambia('DELETE', `/alarmas/${a.id}`) }));
+  const hora = horaDe(a.cuando), cuando = a.dias ? diasTexto(a.dias) : a.proxima ? diaDe(a.proxima) : a.activa ? 'Ya pasó' : 'Una vez';
+  return h('div', { class: 'fila tarea' }, h('button', { role: 'switch', 'aria-checked': String(!!a.proxima), onclick: () => cambia('PATCH', `/alarmas/${a.id}`, { activa: !a.proxima }) }, h('span', {}, hora, h('small', {}, [a.texto, cuando].filter(Boolean).join(' · '))), h('i', { class: 'interruptor' })),
+    h('button', { class: 'lapiz', 'aria-label': `Cambiar: ${a.texto || hora}`, innerHTML: LAPIZ, onclick: () => EDITA.alarmas(a) }));
+}
+const lasAlarmas = () => datos.alarmas.filter(a => a.tipo === 'alarma' || a.proxima);
 function tarea(nombre, t) {
   const vence = t.cuando && !t.hecho && new Date(t.cuando) < new Date();
   return h('div', { class: `fila tarea ${vence ? 'vencido' : ''}` }, h('button', { role: 'checkbox', 'aria-checked': String(!!t.hecho), async onclick() {
@@ -53,6 +63,9 @@ const proximaHora = () => { const f = new Date(Date.now() + 36e5), dos = n => St
 const EDITA = {
   pendientes: edita('pendientes', ['Agregar', 'pendiente'], [{ id: 'texto', nombre: 'Qué hay que hacer', max: 500, requerido: true }]),
   recordatorios: edita('recordatorios', ['Agregar', 'recordatorio'], [{ id: 'texto', nombre: 'Qué recordar', max: 500, requerido: true }, { id: 'cuando', nombre: 'Cuándo', tipo: 'datetime-local', requerido: true }], () => ({ cuando: proximaHora() })),
+  alarmas: edita('alarmas', ['Agregar', 'alarma'], [{ id: 'hora', nombre: 'Hora', tipo: 'time', requerido: true }, { id: 'dias', nombre: 'Se repite (si no marca ninguno, suena una vez)', tipo: 'dias' }, { id: 'texto', nombre: 'Para qué (opcional)', max: 200 }], () => ({ hora: proximaHora().slice(11) })),
+  temporizadores: () => editar({ titulo: 'Poner temporizador', campos: [{ id: 'minutos', nombre: 'Minutos', tipo: 'number', requerido: true, mas: { min: 0.1, max: 1440, step: 'any', inputMode: 'decimal' } }, { id: 'texto', nombre: 'Para qué (opcional)', max: 200 }], valores: { minutos: 10 },
+    async guardar(v) { await api('POST', '/alarmas', { ...v, minutos: +v.minutos }); pedir(seccion()); } }),
   notas: edita('notas', ['Agregar', 'nota'], [{ id: 'texto', nombre: 'Nota', tipo: 'largo', renglones: 9, max: 4000, requerido: true }]),
   libros: edita('libros', ['Agregar', 'libro'], [{ id: 'titulo', nombre: 'Título', max: 300, requerido: true }, { id: 'autor', nombre: 'Autor', max: 200 }, { id: 'estado', nombre: 'Estado', tipo: ESTADOS }, { id: 'notas', nombre: 'Notas', tipo: 'largo', renglones: 3, max: 4000 }]),
 };
@@ -112,9 +125,11 @@ const SECCIONES = [
         c && fila('Lluvia', `${c.lluvia_prob ?? 0} %`), c && fila('Sol', `${c.amanecer.slice(11, 16)} a ${c.atardecer.slice(11, 16)}`), fila('Luna', faseLuna(new Date())), h('button', { class: 'fila', onclick: cambiarCiudad }, h('span', {}, 'Ciudad'), h('b', {}, `${c?.lugar ?? ''} ›`))]; } },
     { id: 'sismos', nombre: 'Sismos', forma: () => formaSismos(datos.info.sismos ?? []), vistaDe: 'mapa', resumen: () => 'México, últimos 3 días', hoja() { const s = datos.info.sismos; return s?.length ? s.map(q => fila(lugarSismo(q.lugar), q.magnitud.toFixed(1), haceTexto(q.hora))) : [vacio(s ? 'Ninguno de magnitud 3.5 o más.' : 'No se pudo consultar el reporte.')]; } },
     { id: 'dolar', nombre: 'Dólar', forma: 'dolar', resumen: () => 'Tipo de cambio', hoja() { const c = datos.info.cambio; return c ? [h('div', { class: 'cifras' }, cifra(c.usd_mxn.toFixed(2), 'Pesos por dólar')), conversor(c.usd_mxn).nodo] : [vacio('Sin dato por ahora.')]; } }] },
-  { id: 'agenda', nombre: 'Agenda', usa: ['pendientes', 'recordatorios'], extra: ['calendario'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>', sub: () => [
+  { id: 'agenda', nombre: 'Agenda', usa: ['pendientes', 'recordatorios', 'alarmas'], extra: ['calendario'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>', sub: () => [
     { id: 'recordatorios', nombre: 'Con fecha', titulo: 'Recordatorios', forma: 'reloj', resumen: () => `${hechos('recordatorios')} por venir o vencidos`, hoja: () => [agregar('recordatorios', 'Agregar recordatorio'), ...vivos('recordatorios').sort((a, b) => a.cuando.localeCompare(b.cuando)).map(r => tarea('recordatorios', r))] },
     { id: 'pendientes', nombre: 'Sin fecha', titulo: 'Pendientes', forma: 'lista', resumen: () => `${hechos('pendientes')} por hacer`, hoja: () => [agregar('pendientes', 'Agregar pendiente'), ...vivos('pendientes').map(p => tarea('pendientes', p))] },
+    { id: 'alarmas', nombre: 'Alarmas', forma: 'reloj', resumen: () => 'Todavía no suenan',
+      hoja: () => [agregar('alarmas', 'Agregar alarma'), agregar('temporizadores', 'Poner temporizador'), ...lasAlarmas().map(alarma)] },
     { id: 'calendario', nombre: 'Calendario', forma: 'reloj', resumen: () => datos.calendario?.leido ? `${plural(porVenir().length, 'evento', 'eventos')} en 30 días` : 'Solo lectura', hoja: hojaCalendario },
     { id: 'hechas', nombre: 'Hechas', forma: 'lista', resumen: () => 'Quite la marca para regresar una a la lista', hoja() { const l = ['recordatorios', 'pendientes'].flatMap(n => datos[n].filter(t => t.hecho || t.reciente).map(t => tarea(n, t))); return l.length ? l : [vacio('Nada por aquí.')]; } }] },
   { id: 'notas', nombre: 'Notas', usa: ['notas'], icono: '<path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6"/>', forma: () => formaNotas(datos.notas.length), resumen: () => plural(datos.notas.length, 'nota', 'notas'), hoja: () => [agregar('notas', 'Agregar nota'), ...(datos.notas.length ? datos.notas.map(n => { const [uno, ...mas] = n.texto.split('\n'); return h('button', { class: 'nota', onclick: () => EDITA.notas(n) }, h('span', {}, uno || 'Sin texto'), mas.length > 0 && h('span', { class: 'mas' }, mas.join('\n'))); }) : [vacio('Sin notas.')])] },
@@ -423,7 +438,12 @@ addEventListener('popstate', async () => {
 medir(); addEventListener('resize', () => { medir(); reloj(); });
 const inicial = Math.max(0, SECCIONES.findIndex(s => s.id === lugar()[0]));
 mayor.angulo = mayor.destino = -inicial * mayor.paso; colocar(); if (lugar()[0] === 'platica') verPlatica(true); platica.pintar(); Object.assign(vista, vista.meta, { alfa: 0 });
-reloj(); setInterval(reloj, 1000); requestAnimationFrame(bucle);
+function cuentasAtras() {
+  for (const e of document.querySelectorAll('[data-fin]')) {
+    if (new Date(e.dataset.fin) <= new Date()) { e.removeAttribute('data-fin'); e.textContent = 'Terminó'; } else e.textContent = faltan(e.dataset.fin);
+  }
+}
+reloj(); setInterval(() => { reloj(); cuentasAtras(); }, 1000); requestAnimationFrame(bucle);
 setInterval(() => { const s = seccion(); if (!document.hidden && Date.now() - (s.pedida ?? 0) >= 1000 * (s.cada ?? 15)) pedir(s);
   if (!document.hidden && s !== SERVIDOR && Date.now() - (SERVIDOR.pedida ?? 0) >= 9000) pedir(SERVIDOR).then(() => datos.sistema && tablero.pon(datos.sistema)); }, 1000);   // la historia se junta desde que abre la portada
 // Tocar el piso de un área entra; adentro, tocar un aparato lo usa y tocar fuera regresa a toda la casa

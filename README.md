@@ -204,6 +204,7 @@ Desde la carpeta del proyecto, en Windows:
 .venv\Scripts\python tests\test_tools.py
 .venv\Scripts\python tests\test_files.py
 .venv\Scripts\python tests\test_calendar.py
+.venv\Scripts\python tests\test_alarms.py
 .venv\Scripts\python api\chat.py
 node tests\panel.mjs
 node tests\markdown.mjs

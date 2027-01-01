@@ -14,6 +14,9 @@ export function siguiente(recordatorios, ahora) {
   return futuro ?? (vivos.length ? { ...vivos.at(-1), vencido: true } : null);
 }
 
+/** El temporizador que termina primero, o nada. */
+export const temporizador = (alarmas, ahora) => alarmas.filter(a => a.tipo === 'temporizador' && a.activa && new Date(a.cuando) > ahora).sort((a, b) => a.cuando.localeCompare(b.cuando))[0];
+
 const FASES = ['Nueva', 'Creciente', 'Cuarto creciente', 'Casi llena', 'Llena', 'Menguante', 'Cuarto menguante', 'Casi nueva'];
 /** shortcut: mes lunar medio, puede errar medio día; usar la efeméride de Mary si se necesita la hora exacta. */
 export const faseLuna = cuando => FASES[Math.round(((cuando - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530588853 % 1 + 1) % 1 * 8) % 8];

@@ -1,8 +1,8 @@
 // Panel de pared: una rueda de herramientas con datos de JARVIS. Plan: docs/plan-panel.md
 
-import { CLIMA, api, cuandoTexto, duracion, enRed, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from '../assets/common.js';
+import { CLIMA, api, cuandoTexto, duracion, enRed, faltan, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from '../assets/common.js';
 import { crearPlatica } from './chat.js';
-import { MAX, MIN, faseLuna, hacia, revisarAjustes, sectorEn, siguiente, vuelta } from './logic.js';
+import { MAX, MIN, faseLuna, hacia, revisarAjustes, sectorEn, siguiente, temporizador, vuelta } from './logic.js';
 
 const $ = s => document.querySelector(s);
 const RADIO = 245;
@@ -11,7 +11,7 @@ const icono = trazos => `<svg class="icono" viewBox="0 0 24 24" aria-hidden="tru
 // ---------------------------------------------------------------- Datos
 // `cada` va en segundos; las de `aLaVista` solo se piden mientras se ve un sector que las usa.
 const fuentes = {
-  info: { cada: 900 }, pendientes: { cada: 60 }, recordatorios: { cada: 60 }, notas: { cada: 60, aLaVista: true },
+  info: { cada: 900 }, pendientes: { cada: 60 }, recordatorios: { cada: 60 }, alarmas: { cada: 60 }, notas: { cada: 60, aLaVista: true },
   luz: { cada: 10, aLaVista: true }, sistema: { cada: 10, aLaVista: true },
 };
 const REINTENTO = 15;
@@ -39,7 +39,7 @@ async function pedir(nombre, f) {                                              /
   $('#enlace').textContent = f.falla ? 'JARVIS no responde' : 'JARVIS en línea';
   $('#enlace').className = f.falla ? 'caido' : '';
   if (JSON.stringify([f.valor, f.falla]) === antes) return;
-  if (nombre === 'recordatorios') proximo();
+  if (nombre === 'recordatorios' || nombre === 'alarmas') proximo();
   if (enRueda[actual].fuentes.includes(nombre)) refrescar();
 }
 
@@ -62,8 +62,9 @@ async function cambiar(nombre, metodo, ruta, que, objeto, cambio) {
   pinta(); actualizar();
 }
 function proximo() {
-  const r = siguiente(dato('recordatorios') ?? [], new Date());
-  $('#proximo').textContent = !dato('recordatorios') ? '' : r ? `${r.vencido ? 'Venció' : 'Sigue'}: ${cuandoTexto(r.cuando)} · ${r.texto}` : 'Sin recordatorios próximos';
+  const ahora = new Date(), t = temporizador(dato('alarmas') ?? [], ahora), r = siguiente(dato('recordatorios') ?? [], ahora);
+  const texto = t ? `${t.texto || 'Temporizador'}: ${faltan(t.cuando, ahora)}` : !dato('recordatorios') ? '' : r ? `${r.vencido ? 'Venció' : 'Sigue'}: ${cuandoTexto(r.cuando)} · ${r.texto}` : 'Sin recordatorios próximos';
+  if ($('#proximo').textContent !== texto) $('#proximo').textContent = texto;
 }
 
 // ---------------------------------------------------------------- Sectores
@@ -84,7 +85,7 @@ const platica = crearPlatica({
   enReposo: () => quieta(),
   pinta() { if (enRueda && !quieta()) { refrescar(); programar(); } },
   cambio() {                                                                   // JARVIS pudo tocar cualquiera de estos
-    for (const n of ['pendientes', 'recordatorios', 'notas', 'luz']) { fuentes[n].cambios = (fuentes[n].cambios ?? 0) + 1; fuentes[n].sigue = 0; }
+    for (const n of ['pendientes', 'recordatorios', 'alarmas', 'notas', 'luz']) { fuentes[n].cambios = (fuentes[n].cambios ?? 0) + 1; fuentes[n].sigue = 0; }
     refrescar(); actualizar();
   },
 });
@@ -404,7 +405,8 @@ function reloj() {
   actualizar();
   const f = new Date(), hora = `${f.getHours()}:${String(f.getMinutes()).padStart(2, '0')}`;
   const fecha = f.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
-  if ($('#hora').textContent !== hora) { proximo(); if (!quieta()) refrescar(); }  // «hace 2 h», «Hoy», «Venció»
+  if (!quieta()) proximo();                                                    // la cuenta atrás
+  if ($('#hora').textContent !== hora) { if (!quieta()) refrescar(); }  // «hace 2 h», «Hoy», «Venció»
   $('#hora').textContent = hora; $('#fecha').textContent = fecha;
   if (document.body.classList.contains('reposo')) { $('#centro b').textContent = hora; $('#centro span').textContent = fecha; }
 }

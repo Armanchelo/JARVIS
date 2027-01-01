@@ -49,7 +49,7 @@ async def _api(metodo: str, ruta: str, cuerpo: dict | None = None, params: dict 
 # ------------------------------------------------------------------- Consultas
 
 CONSULTAS = {
-    "pendientes": "/pendientes", "notas": "/notas", "recordatorios": "/recordatorios", "libros": "/libros",
+    "pendientes": "/pendientes", "notas": "/notas", "recordatorios": "/recordatorios", "alarmas": "/alarmas", "libros": "/libros",
     "dia": "/info", "equipo": "/sistema", "clima_espacial": "/espacio/clima", "avisos_gps": "/espacio/avisos",
     "luz": "/luz", "proyectos_campo": "/campo/proyectos",
 }
@@ -119,7 +119,7 @@ async def consultar(que: str) -> tuple:
 # Las de SHParro salen de su tools.json. tests/test_tools.py avisa si dejan de coincidir.
 SECCIONES = {
     "hoy": ("Hoy", {"resumen": "Resumen", "cielo": "Cielo", "sismos": "Sismos", "dolar": "Dólar"}),
-    "agenda": ("Agenda", {"recordatorios": "Con fecha", "pendientes": "Sin fecha", "calendario": "Calendario", "hechas": "Hechas"}),
+    "agenda": ("Agenda", {"recordatorios": "Con fecha", "pendientes": "Sin fecha", "alarmas": "Alarmas", "calendario": "Calendario", "hechas": "Hechas"}),
     "notas": ("Notas", {}),
     "shparro": ("SHParro", {}),
     "servidor": ("Servidor", {}),
@@ -279,6 +279,8 @@ TIPOS = {
     "nota": {"ruta": "/notas", "metodo": "PUT", "campos": ("texto", "color"), "el": "la nota"},
     "recordatorio": {"ruta": "/recordatorios", "metodo": "PATCH", "campos": ("texto", "cuando", "hecho"),
                      "el": "el recordatorio"},
+    "alarma": {"ruta": "/alarmas", "metodo": "PATCH", "campos": ("texto", "hora", "cuando", "dias", "activa"), "el": "la alarma",
+               "agregue": "Puse"},
     "libro": {"ruta": "/libros", "metodo": "PUT", "campos": ("titulo", "autor", "estado", "notas"), "el": "el libro"},
     "recuerdo": {"ruta": "/recuerdos", "metodo": "PUT", "campos": ("texto", "categoria", "etiquetas", "caduca"),
                  "el": "el recuerdo", "agregue": "Guardé"},
@@ -291,6 +293,13 @@ def _valor(campo: str, valor) -> str:
         return f"{DIAS[f.weekday()]} {f.day}/{f.month}/{f.year}, {hora_12(f)}"
     if campo == "caduca":
         return f"{date.fromisoformat(valor):%d/%m/%Y}" if valor else "sin caducidad"
+    if campo == "hora":
+        return hora_12(datetime.strptime(valor, "%H:%M"))
+    if campo == "dias":
+        return {"": "una vez", "12345": "de lunes a viernes", "67": "sábado y domingo", "1234567": "todos los días"}.get(
+            valor) or ", ".join(DIAS[int(n) - 1] for n in valor)
+    if campo == "activa":
+        return "encendida" if valor else "apagada"
     if campo == "hecho":
         return "hecho" if valor else "sin hacer"
     texto = " ".join(str(valor).split())
@@ -298,6 +307,11 @@ def _valor(campo: str, valor) -> str:
 
 
 def _nombre(tipo: str, x: dict) -> str:
+    if tipo == "alarma":
+        texto = ("el temporizador" if x["tipo"] == "temporizador" else "la alarma") + (f" {_valor('texto', x['texto'])}" if x["texto"] else "")
+        if x["tipo"] == "temporizador":
+            return f"{texto} para las {_valor('hora', x['hora'])}"
+        return f"{texto} a las {_valor('hora', x['hora'])}, {_valor('dias', x['dias'])}" if x["dias"] else f"{texto} para el {_valor('cuando', x['cuando'])}"
     texto = f"{TIPOS[tipo]['el']} {_valor('texto', x.get('texto') or x.get('titulo') or '')}"
     if x.get("caduca"):
         return f"{texto} (hasta el {_valor('caduca', x['caduca'])})"
@@ -340,8 +354,8 @@ async def agregar(tipo: str, **campos) -> tuple:
 async def cambiar(tipo: str, id: int, **campos) -> tuple:
     t = TIPOS[tipo]
     antes = await _buscar(tipo, id)
-    if "hecho" in antes:
-        antes["hecho"] = bool(antes["hecho"])
+    for k in {"hecho", "activa"} & antes.keys():
+        antes[k] = bool(antes[k])
     cambios = {k: v for k, v in campos.items() if k in t["campos"] and v is not None and v != antes[k]}
     if not cambios:
         raise ErrorHerramienta("No hay nada que cambiar: ya estaba así o no indicó el cambio.")
@@ -430,6 +444,10 @@ def _def(nombre: str, descripcion: str, obligatorios: dict, opcionales: dict | N
 _TEXTO, _ID, _HECHO = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
 _COLOR = {"type": "string", "enum": ["amarillo", "rosa", "azul", "verde"]}
 _CUANDO = {"type": "string", "description": "Fecha y hora local, AAAA-MM-DDTHH:MM"}
+_ALARMA = {"texto": _TEXTO | {"description": "Para qué es, si lo dijo; si no, no lo mande"},
+           "hora": {"type": "string", "description": "HH:MM de 24 horas. Suena la próxima vez que sea esa hora"}, "cuando": _CUANDO,
+           "dias": {"type": "string", "description": "Solo con `hora`, si se repite: 1 lunes a 7 domingo. Lunes a viernes: «12345». "
+                                                     "Vacío: una sola vez"}}
 _ESTADO = {"type": "string", "enum": ["leyendo", "por-leer", "leido", "abandonado"]}
 _RECUERDO = {"texto": _TEXTO, "categoria": {
     "type": "string", "enum": ["preferencia", "proyecto", "decision", "rutina", "persona_lugar", "temporal", "general"]}}
@@ -501,6 +519,11 @@ DEFINICIONES = [
          {"texto": _TEXTO, "cuando": _CUANDO}),
     _def("cambiar_recordatorio", "Edita un recordatorio o lo marca como hecho o sin hacer.", {"id": _ID},
          {"texto": _TEXTO, "cuando": _CUANDO, "hecho": _HECHO}),
+    _def("agregar_alarma", "Pone un temporizador («pon 10 minutos»: `minutos`) o una alarma («despiértame a las 6»: `hora`; con fecha: "
+         "`cuando`). Mande solo uno de los tres. TODAVÍA NO SUENA: solo queda en la Agenda. Para recordar algo que hay que hacer, "
+         "use agregar_recordatorio.", {}, {"minutos": {"type": "number", "description": "De 0.1 a 1440; 90 segundos es 1.5"}} | _ALARMA),
+    _def("cambiar_alarma", "Edita, apaga o enciende una alarma. Para cancelar o quitar un temporizador o una alarma, activa=false.",
+         {"id": _ID}, _ALARMA | {"activa": _HECHO}),
     _def("agregar_libro", "Agrega un libro al librero.", {"titulo": _TEXTO}, _LIBRO),
     _def("cambiar_libro", "Edita un libro.", {"id": _ID}, {"titulo": _TEXTO} | _LIBRO),
     _def("agregar_recuerdo", "Guarda en la memoria un dato del usuario para otras pláticas. Siempre esta si dijo "
@@ -533,9 +556,9 @@ CON_CANDADO = ("En esta plática ya se leyó un archivo y, por seguridad, solo s
 # ------------------------------------------------------------------- Permisos
 
 # De qué tema de app.TEMAS es cada cosa. Lo que no está en ninguna de estas listas ni en SIN_TEMA no se ofrece.
-TEMA_CONSULTA = {"pendientes": "agenda", "recordatorios": "agenda", "notas": "notas", "libros": "libros", "luz": "casa",
+TEMA_CONSULTA = {"pendientes": "agenda", "recordatorios": "agenda", "alarmas": "agenda", "notas": "notas", "libros": "libros", "luz": "casa",
                  "proyectos_campo": "campo"}
-TEMA_TIPO = {"pendiente": "agenda", "recordatorio": "agenda", "nota": "notas", "libro": "libros", "recuerdo": "memoria"}
+TEMA_TIPO = {"pendiente": "agenda", "recordatorio": "agenda", "alarma": "agenda", "nota": "notas", "libro": "libros", "recuerdo": "memoria"}
 NECESITA = {"mi_ubicacion": ("ubicacion", 1), "proponer_ubicacion": ("ubicacion", 2), "consultar_notas_campo": ("campo", 1),
             "buscar_archivos": ("archivos", 1), "leer_archivo": ("archivos", 1),
             "crear_copia": ("archivos", 2), "cambiar_luz": ("casa", 2),

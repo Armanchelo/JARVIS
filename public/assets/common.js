@@ -52,6 +52,16 @@ export function cuandoTexto(iso) {
   return `${nombre[0].toUpperCase()}${nombre.slice(1)}, ${fmtHora.format(f)}`;
 }
 
+const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'], CONJUNTOS = { 12345: 'Lunes a viernes', 67: 'Sábado y domingo', 1234567: 'Todos los días' };
+/** Los días en que se repite una alarma: '12345' es «Lunes a viernes». */
+export const diasTexto = dias => CONJUNTOS[dias] ?? [...dias].map((n, i) => i ? DIAS[n - 1] : DIAS[n - 1][0].toUpperCase() + DIAS[n - 1].slice(1)).join(', ');
+
+/** Lo que falta para `iso`, como cuenta atrás: 9:05 o 1:02:03. */
+export function faltan(iso, ahora = new Date()) {
+  const s = Math.max(0, Math.ceil((new Date(iso) - ahora) / 1000)), dos = n => String(n).padStart(2, '0');
+  return s < 3600 ? `${Math.floor(s / 60)}:${dos(s % 60)}` : `${Math.floor(s / 3600)}:${dos(Math.floor(s % 3600 / 60))}:${dos(s % 60)}`;
+}
+
 export function haceTexto(iso) {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4));
   if (min < 60) return `hace ${min} min`;

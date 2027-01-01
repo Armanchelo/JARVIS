@@ -78,6 +78,9 @@ CREATE TABLE IF NOT EXISTS notas (
 CREATE TABLE IF NOT EXISTS recordatorios (
     id INTEGER PRIMARY KEY, texto TEXT NOT NULL, cuando TEXT NOT NULL,
     hecho INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS alarmas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', cuando TEXT NOT NULL,
+    dias TEXT NOT NULL DEFAULT '', activa INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS libros (
     id INTEGER PRIMARY KEY, titulo TEXT NOT NULL, autor TEXT NOT NULL DEFAULT '',
     estado TEXT NOT NULL DEFAULT 'por-leer', notas TEXT NOT NULL DEFAULT '',
@@ -330,6 +333,144 @@ def cambiar_recordatorio(id_: int, c: RecordatorioCambio) -> dict:
 @app.delete("/api/recordatorios/{id_}", status_code=204)
 def borrar_recordatorio(id_: int) -> None:
     exigir(ejecutar("DELETE FROM recordatorios WHERE id = ?", (id_,)))
+
+
+# --------------------------------------------------------------------- Alarmas
+
+# `cuando` es la hora local en que suena. Si se repite (`dias`, 1 lunes a 7 domingo), de ahí solo cuenta la hora.
+HORA = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class AlarmaCambio(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    texto: str | None = Field(None, max_length=200)
+    hora: str | None = Field(None, pattern=HORA)
+    cuando: datetime | None = None
+    dias: str | None = Field(None, pattern="^[1-7]{0,7}$")
+    activa: bool | None = None
+
+
+class Alarma(BaseModel):
+    """Solo una de las tres: `minutos` (temporizador), `hora` (la próxima vez que sea esa hora) o `cuando`."""
+    model_config = ConfigDict(extra="forbid")
+    texto: str = Field("", max_length=200)
+    minutos: float | None = Field(None, ge=0.1, le=1440)
+    hora: str | None = Field(None, pattern=HORA)
+    cuando: datetime | None = None
+    dias: str = Field("", pattern="^[1-7]{0,7}$")
+
+    @model_validator(mode="after")
+    def _una(self):
+        if sum(x is not None for x in (self.minutos, self.hora, self.cuando)) != 1:
+            raise ValueError("indique minutos, hora o cuando: solo uno")
+        if self.dias and self.hora is None:
+            raise ValueError("para repetirse necesita hora, no minutos ni cuando")
+        return self
+
+
+def _sonidos(a: dict, ahora: datetime, hasta: datetime) -> list[datetime]:
+    """Las veces que suena después de `ahora` y hasta `hasta`."""
+    if not a["activa"]:
+        return []
+    cuando = datetime.fromisoformat(a["cuando"])
+    veces = [cuando] if not a["dias"] else [
+        datetime.combine(dia, cuando.time()) for n in range((hasta.date() - ahora.date()).days + 1)
+        if str((dia := ahora.date() + timedelta(days=n)).isoweekday()) in a["dias"]]
+    return [x for x in veces if ahora < x <= hasta]
+
+
+def _a_la_hora(hora: str, ahora: datetime, dia: date | None = None) -> datetime:
+    """Esa hora en `dia` o, si ya pasó, la próxima vez que sea."""
+    cuando = datetime.combine(dia or ahora.date(), datetime.strptime(hora, "%H:%M").time())
+    if cuando <= ahora:
+        cuando = datetime.combine(ahora.date(), cuando.time())
+    return cuando if cuando > ahora else cuando + timedelta(days=1)
+
+
+def _con_proxima(a: dict, ahora: datetime) -> dict:
+    sigue = _sonidos(a, ahora, datetime.max if not a["dias"] else ahora + timedelta(days=7))
+    return a | {"hora": a["cuando"][11:16], "proxima": sigue[0].isoformat() if sigue else None}
+
+
+def _alarma(id_: int) -> dict:
+    r = filas("SELECT * FROM alarmas WHERE id = ?", (id_,))
+    exigir(len(r))
+    return r[0]
+
+
+@app.get("/api/alarmas")
+def listar_alarmas() -> list[dict]:
+    """La que suena primero va primero. `proxima` es null si está apagada o ya pasó."""
+    ahora = datetime.now()
+    return sorted((_con_proxima(a, ahora) for a in filas("SELECT * FROM alarmas")),
+                  key=lambda a: (a["proxima"] is None, a["proxima"] or a["hora"]))
+
+
+@app.get("/api/alarmas/proximas")
+def proximas_alarmas() -> list[dict]:
+    """Todo lo que debe sonar en 7 días, también los recordatorios, ya calculado: la tablet solo lo programa.
+
+    `ms` es el instante exacto, para no depender de la zona horaria de la tablet.
+    """
+    ahora = datetime.now()
+    hasta = ahora + timedelta(days=7)
+    salida = [{"clave": f"alarma-{a['id']}-{x.isoformat()}", "tipo": a["tipo"], "texto": a["texto"], "cuando": x, "sonido": True}
+              for a in filas("SELECT * FROM alarmas") for x in _sonidos(a, ahora, hasta)]
+    salida += [{"clave": f"recordatorio-{r['id']}-{r['cuando']}", "tipo": "recordatorio", "texto": r["texto"], "cuando": x,
+                "sonido": not _en_silencio(r["cuando"][11:16])}
+               for r in filas("SELECT * FROM recordatorios WHERE NOT hecho") if ahora < (x := datetime.fromisoformat(r["cuando"])) <= hasta]
+    return [x | {"cuando": x["cuando"].isoformat(), "ms": round(x["cuando"].timestamp() * 1000)}
+            for x in sorted(salida, key=lambda x: x["cuando"])]
+
+
+@app.post("/api/alarmas", status_code=201)
+def crear_alarma(a: Alarma) -> dict:
+    ahora = datetime.now()
+    if a.minutos is not None:
+        cuando = (ahora + timedelta(minutes=a.minutos)).isoformat(timespec="seconds")
+    elif a.hora:
+        cuando = _minutos(_a_la_hora(a.hora, ahora))
+    else:
+        cuando = _minutos(a.cuando)
+        if datetime.fromisoformat(cuando) <= ahora:
+            raise HTTPException(422, "Esa fecha y hora ya pasaron.")
+    # Lo que sonó una sola vez se quita al día siguiente; así la lista no se llena de temporizadores viejos.
+    ejecutar("DELETE FROM alarmas WHERE dias = '' AND cuando < ?", (_minutos(ahora - timedelta(days=1)),))
+    nueva = ejecutar("INSERT INTO alarmas (tipo, texto, cuando, dias) VALUES (?, ?, ?, ?)",
+                     ("alarma" if a.minutos is None else "temporizador", a.texto.strip(), cuando, "".join(sorted(set(a.dias)))))
+    return _con_proxima(_alarma(nueva), ahora)
+
+
+@app.patch("/api/alarmas/{id_}")
+def cambiar_alarma(id_: int, c: AlarmaCambio) -> dict:
+    """Cambiar la hora conserva el día. Encender una alarma que ya pasó la deja para la próxima vez que sea esa hora."""
+    a, ahora = _alarma(id_), datetime.now()
+    if a["tipo"] == "temporizador" and (c.hora or c.cuando or c.dias):
+        raise HTTPException(422, "A un temporizador no se le cambia la hora: cancélelo y ponga otro.")
+    if c.hora and c.cuando:
+        raise HTTPException(422, "Indique hora o cuando: solo uno.")
+    if c.texto is not None:
+        a["texto"] = c.texto.strip()
+    if c.dias is not None:
+        a["dias"] = "".join(sorted(set(c.dias)))
+    if c.activa is not None:
+        a["activa"] = int(c.activa)
+    if c.cuando:
+        a["cuando"] = _minutos(c.cuando)
+    if c.hora:
+        a["cuando"] = f"{a['cuando'][:10]}T{c.hora}"
+    if a["activa"] and not a["dias"] and datetime.fromisoformat(a["cuando"]) <= ahora and (c.hora or c.cuando or c.activa or c.dias is not None):
+        if c.cuando or a["tipo"] == "temporizador":
+            raise HTTPException(422, "Esa hora ya pasó.")
+        a["cuando"] = _minutos(_a_la_hora(a["cuando"][11:16], ahora))
+    exigir(ejecutar("UPDATE alarmas SET texto = ?, cuando = ?, dias = ?, activa = ? WHERE id = ?",
+                    (a["texto"], a["cuando"], a["dias"], a["activa"], id_)))
+    return _con_proxima(a, ahora)
+
+
+@app.delete("/api/alarmas/{id_}", status_code=204)
+def borrar_alarma(id_: int) -> None:
+    exigir(ejecutar("DELETE FROM alarmas WHERE id = ?", (id_,)))
 
 
 # ----------------------------------------------------------------------- Libros
@@ -987,7 +1128,7 @@ async def calendario() -> dict:
 
 
 TEMAS = {  # nombre, nivel más alto que admite (y con el que inicia), qué abarca
-    "agenda": ("Agenda", 2, "Pendientes y recordatorios."),
+    "agenda": ("Agenda", 2, "Pendientes, recordatorios, alarmas y temporizadores."),
     "notas": ("Notas", 2, "Las notas de la portada."),
     "libros": ("Libros", 2, "El librero."),
     "casa": ("Casa", 2, "La luz de la maqueta."),
