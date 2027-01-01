@@ -1,7 +1,7 @@
 // La sección JARVIS: su personalidad, lo que sabe de usted, lo que tiene permitido, lo que recuerda entre pláticas y lo que se ha gastado.
 import { api, h } from '../assets/common.js';
 import { markdown } from '../assets/markdown.js';
-import { ajusteVoz, cambiarAjusteVoz } from '../assets/speech.js';
+import { ajusteVoz, cambiarAjusteVoz, conVolumen, VELOCIDADES, VOLUMENES } from '../assets/speech.js';
 import { editar } from './editor.js';
 
 const CATEGORIAS = { preferencia: 'Preferencia', proyecto: 'Proyecto', decision: 'Decisión', rutina: 'Rutina', persona_lugar: 'Persona o lugar', temporal: 'Temporal', general: 'General' };
@@ -69,9 +69,8 @@ const cambiarSilencio = (s, alCambiar) => editar({ titulo: 'Horas de silencio', 
   async guardar(v) { if (!v.desde !== !v.hasta) throw Error('Ponga las dos horas, o ninguna.'); await api('PUT', '/platica/voz', v.desde ? v : null); alCambiar(); } });
 /** decir(texto, true) habla aunque la voz esté apagada o en horas de silencio. */
 export function crearHojaVoz(alCambiar, decir) {
-  const conVolumen = (() => { const a = new Audio(); a.volume = .5; return a.volume === .5; })();   // en el iPhone solo mandan sus botones
-  const grupos = [['hablar', 'Leer las respuestas en este equipo', [['no', 'No'], ['si', 'Sí']]], ['voz-velocidad', 'Velocidad', [['0.9', 'Lenta'], ['1', 'Normal'], ['1.15', 'Rápida']]],
-    ...(conVolumen ? [['voz-volumen', 'Volumen', [['0.35', 'Bajo'], ['0.65', 'Medio'], ['1', 'Alto']]]] : [])].map(([clave, nombre, opciones]) => ({ clave, nombre, opciones: opciones.map(([v, t]) => opcion(clave, v, t, () => { cambiarAjusteVoz(clave, v); alCambiar(); })) }));
+  const grupos = [['hablar', 'Leer las respuestas en este equipo', [['no', 'No'], ['si', 'Sí']]], ['voz-velocidad', 'Velocidad', VELOCIDADES],
+    ...(conVolumen() ? [['voz-volumen', 'Volumen', VOLUMENES]] : [])].map(([clave, nombre, opciones]) => ({ clave, nombre, opciones: opciones.map(([v, t]) => opcion(clave, v, t, () => { cambiarAjusteVoz(clave, v); alCambiar(); })) }));
   const silencio = h('div'), falla = h('p', { class: 'falla', role: 'status' });
   const nodo = h('div', {}, vacio('Lee las primeras frases de cada respuesta; el resto queda en pantalla. La voz se hace en casa y no sale a internet.'),
     grupos.map(g => h('fieldset', { class: 'niveles' }, h('legend', {}, g.nombre), h('div', {}, g.opciones.map(o => o.nodo)))),

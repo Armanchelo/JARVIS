@@ -109,6 +109,7 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `public/panel/` | Panel de pared (`/panel/`), pensado para una tablet de 1280×800: rueda de herramientas con datos de JARVIS. `logic.js` son las cuentas sin pantalla; prueba: `node tests/panel.mjs`. `?fps` muestra los cuadros por segundo. Plan: `docs/plan-panel.md`. |
 | `public/assets/markdown.js` | Markdown mínimo y seguro (sin `innerHTML`) para la plática. Prueba: `node tests/markdown.mjs`. |
 | `public/assets/search-request.js` | Detecta «busca en internet…» en el mensaje; equivale a tocar el globo. Prueba: `node tests/search-request.mjs`. |
+| `public/assets/commands.js` | Órdenes que la página cumple sola, sin el modelo: «deshaz eso», «sigue leyendo», «habla más despacio», «nueva plática». Si se agrega una, decirlo también en `chat.py`. Prueba: `node tests/commands.mjs`. |
 | `public/assets/fonts/` | Fuente local, Atkinson Hyperlegible Next (`fonts.css`). |
 | `api/app.py` | Backend FastAPI. Todas las rutas empiezan con `/api/`. |
 | `api/chat.py` | Personalidad (reglas y perillas), perfil, precios y llamada al modelo. Autoprueba: `python chat.py`. |

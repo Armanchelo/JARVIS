@@ -1,10 +1,11 @@
 // La plática del panel y de la portada. Solo vive en esta página: al cerrarla queda el resumen.
 
 import { crearAdjunto, ejecutarAccion, fuentes, preguntar, resumir } from '../assets/chat.js';
+import { orden } from '../assets/commands.js';
 import { h } from '../assets/common.js';
 import { markdown } from '../assets/markdown.js';
 import { pideBusqueda } from '../assets/search-request.js';
-import { crearHabla } from '../assets/speech.js';
+import { ajusteVoz, cambiarAjusteVoz, conVolumen, crearHabla, VELOCIDADES, VOLUMENES } from '../assets/speech.js';
 import { crearVoz } from '../assets/voice.js';
 
 const ESPERA = 180e3;                                                          // con herramientas, el modelo contesta varias veces
@@ -13,7 +14,7 @@ const cortada = e => e instanceof TypeError || e.name === 'TimeoutError';
 const DEL_PANEL = { escribe: 'Escribe aquí', vacia: 'Escribe para empezar. Al terminar o pasar a reposo se cierra y solo queda un resumen breve.', vaciaVoz: 'Toca el micrófono, habla y tócalo otra vez para enviar. Al terminar o pasar a reposo se cierra y solo queda un resumen breve.', revisa: 'revisa', terminar: 'Terminar' };
 
 /** pinta() rehace el centro; cambio() avisa que JARVIS pudo tocar datos; enReposo() si nadie mira; llevar() si puede cambiar de sección sin que toquen el botón. `varias`: el mensaje puede llevar varios renglones. `adjuntos`: con clip; la app de la tablet no sabe elegir archivos. `voz`: con micrófono; lo dictado se envía solo. */
-export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, textos = DEL_PANEL, varias = false, adjuntos = false, voz = false }) {
+export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, textos = DEL_PANEL, varias = false, adjuntos = false, voz = false, salir }) {
   let mensajes = [], id, resumidos = 0, esperando = '', manual = false, dictado = false;
 
   const lista = h('ul', { id: 'mensajes', 'aria-live': 'polite' });
@@ -72,12 +73,50 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
     cambio();
   }
 
+  /** Mueve velocidad o volumen un paso y dice cómo quedó. */
+  function mover(clave, opciones, paso, nombre) {
+    const k = opciones.findIndex(([v]) => v === ajusteVoz(clave)), sigue = opciones[k + paso];
+    if (!sigue) return `${nombre} ya está en lo más ${paso < 0 ? 'bajo' : 'alto'}.`;
+    cambiarAjusteVoz(clave, sigue[0]);
+    return `${nombre} quedó en «${sigue[1].toLowerCase()}».${ajusteVoz('hablar') === 'si' ? '' : ' La voz está apagada en este equipo.'}`;
+  }
+  const volumen = paso => conVolumen() ? mover('voz-volumen', VOLUMENES, paso, 'El volumen') : 'En este equipo el volumen se cambia con sus botones.';
+  /** Deshace lo último que JARVIS cambió: todo lo de esa respuesta, empezando por el final. */
+  async function deshacer() {
+    const pendientes = m => (m.acciones ?? []).filter(a => a.boton === 'Deshacer' && !a.usada), m = mensajes.findLast(x => pendientes(x).length);
+    if (!m) return 'No hay ningún cambio por deshacer en esta plática.';
+    const hechas = [];
+    try { for (const a of pendientes(m).reverse()) { await ejecutarAccion(a); a.usada = true; hechas.push(a.texto); } }
+    catch (e) { return `${hechas.length ? `Deshice: ${hechas.join('; ')}. Lo demás no se pudo` : 'No se pudo deshacer'}. ${cortada(e) ? 'JARVIS no respondió; puede que sí se haya hecho.' : e.message}`; }
+    finally { cambio(); }
+    return `Deshice esto: ${hechas.join('; ')}.`;
+  }
+  /** Cumple una orden de la página. False si aquí no aplica y debe contestar el modelo. */
+  async function cumplir(cual, texto) {
+    if (cual === 'seguir' && !habla.seguir()) return false;
+    inp.value = ''; dictado = false; avisar('');
+    if (cual === 'nueva' || cual === 'cerrar' && !salir) { cerrar(); return true; }
+    if (cual === 'cerrar') { barra(); salir(); return true; }
+    if (cual === 'seguir' || cual === 'callar') { barra(); return true; }
+    if (cual === 'apagar' || cual === 'encender') cambiarAjusteVoz('hablar', cual === 'encender' ? 'si' : 'no');
+    if (!mensajes.length) id = Date.now();
+    mensajes.push({ role: 'user', content: texto });
+    if (cual === 'deshacer') { esperando = 'Deshaciendo…'; pintar(); }
+    const r = { deshacer, apagar: () => 'Voz apagada en este equipo.', encender: () => 'Voz encendida en este equipo.', lento: () => mover('voz-velocidad', VELOCIDADES, -1, 'La velocidad'),
+      rapido: () => mover('voz-velocidad', VELOCIDADES, 1, 'La velocidad'), fuerte: () => volumen(1), quedo: () => volumen(-1) }[cual];
+    const content = await r();
+    esperando = ''; mensajes.push({ role: 'assistant', content, acciones: [] }); pintar(); habla.di(content);
+    return true;
+  }
+
   async function pregunta(e) {
     e.preventDefault();
     const texto = inp.value.trim(), conBusqueda = buscar(), eraManual = manual, voz = dictado, archivo = adjunto?.ruta();
     if (!texto || esperando || micro?.estado() || adjunto?.subiendo()) return;
+    const mando = !conBusqueda && !archivo && orden(texto);
+    habla.callar(); habla.preparar(mando === 'encender');                      // en el mismo toque: después el iPhone no la deja sonar
+    if (mando && await cumplir(mando, texto)) return;
     if (!mensajes.length) id = Date.now();
-    habla.callar(); habla.preparar();
     mensajes.push({ role: 'user', content: texto, archivo, voz });
     adjunto?.poner(null); inp.value = ''; manual = dictado = false; esperando = conBusqueda ? 'Buscando en internet…' : 'Pensando…';
     if (matchMedia('(hover: none)').matches) inp.blur();                       // baja el teclado para leer la respuesta

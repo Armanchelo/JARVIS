@@ -365,7 +365,7 @@ $('#nube').addEventListener('webglcontextlost', () => { nube = null; });
 let platicando = false, propia = false;
 const platica = crearPlatica({
   pinta() { if (platicando) { document.body.classList.toggle('con-mensajes', platica.hay()); pintar(); } ajustarRenglones(); },
-  cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true, adjuntos: true, voz: true,
+  cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true, adjuntos: true, voz: true, salir: () => cerrarPlatica(),
   textos: { escribe: 'Pregúntele a JARVIS', archivo: '¿Qué quiere saber?', revisa: 'revise', terminar: 'Nueva plática' },
 });
 function ajustarRenglones() { platica.inp.style.height = 'auto'; platica.inp.style.height = `${Math.min(platica.inp.scrollHeight, 180)}px`; }

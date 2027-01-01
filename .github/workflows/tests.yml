@@ -33,6 +33,7 @@ jobs:
       - run: python api/windows_status.py
       - run: node tests/markdown.mjs
       - run: node tests/search-request.mjs
+      - run: node tests/commands.mjs
       - run: node tests/panel.mjs
       - run: node tests/voice.mjs
       - run: node tests/speech.mjs

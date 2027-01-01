@@ -13,4 +13,6 @@ const larga = frases('Esta es una frase de prueba que mide poco más de sesenta 
 assert.equal(larga.length, 5); assert.equal(larga.at(-1), RESTO);
 const sola = frases('palabra '.repeat(100));                                   // una sola frase enorme también se recorta
 assert.ok(sola[0].length <= 301 && sola[0].endsWith('palabra…') && sola[1] === RESTO);
+const texto = 'Esta es una frase de prueba que mide poco más de sesenta letras, señor. '.repeat(9), leido = [0, 1, 2, 3].map(n => frases(texto, n));   // «sigue leyendo»
+assert.deepEqual(leido.map(t => t.filter(x => x !== RESTO).length), [4, 4, 1, 0]); assert.equal(leido[2].at(-1).includes(RESTO), false);
 console.log('ok');

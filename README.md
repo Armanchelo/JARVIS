@@ -122,6 +122,7 @@ JARVIS/
 | `chat.js` | La plática: mandar mensajes, resumir y adjuntar |
 | `markdown.js` | Mostrar las respuestas con formato, sin permitir código |
 | `search-request.js` | Notar cuando se pide «busca en internet…» |
+| `commands.js` | Notar las órdenes que la página cumple sola, como «deshaz eso» |
 
 ## ¿Qué archivo toco si quiero…?
 
@@ -202,6 +203,7 @@ Desde la carpeta del proyecto, en Windows:
 node tests\panel.mjs
 node tests\markdown.mjs
 node tests\search-request.mjs
+node tests\commands.mjs
 ```
 
 Cada una termina con `ok`. GitHub también las corre con cada cambio que se sube.
