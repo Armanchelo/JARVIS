@@ -269,12 +269,19 @@ async def variables():
     assert r["valor"] == 1433.1 and r["corregida_a_mano"] == {"valor_original": 1432.5}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app), base_url="http://x") as c:
         assert (await c.patch("/api" + x["ruta"], json=x["cuerpo"])).status_code == 412  # un botón viejo no pisa nada
-    _, x = await corre("proponer_cambio_variable", variable=lote["id"], punto="V-3", nuevo={"este": 400001, "altura": 1500})
-    assert "este de V-3: 400,000.5 → 400,001" in x["texto"] and "altura de V-3: 1,403 → 1,500 m" in x["texto"]
+    _, x = await corre("proponer_cambio_variable", variable=lote["id"], punto="V-3", nuevo={"este": 400001, "altura": 1500}, tipo_altura="orthometric")
+    assert "este de V-3: 400,000.5 → 400,001" in x["texto"] and "elevación sobre el nivel del mar de V-3: 1,403 → 1,500 m" in x["texto"]
     await usar(x)
     p = (await corre("consultar_variables", variable=lote["id"], desde=4))[0]["lista_de_puntos"][0]
     assert p == {"punto": "V-3", "norte": 3170003.25, "este": 400001, "altura elipsoidal": 1378, "elevación sobre el nivel del mar": 1500}
-    for mal in ({"punto": "V-3", "nuevo": {"lat": 1}}, {"punto": "X", "nuevo": {"este": 1}}, {"punto": "V-3"}, {"valor": 2}, {}):
+    # Con dos tipos de altura cambia solo el pedido, y sin decir cuál no propone nada.
+    _, x = await corre("proponer_cambio_variable", variable=lote["id"], punto="V-5", nuevo={"altura": 1381.5}, tipo_altura="ellipsoidal")
+    assert "altura elipsoidal de V-5: 1,380 → 1,381.5 m" in x["texto"]
+    await usar(x)
+    p = (await corre("consultar_variables", variable=lote["id"], desde=6))[0]["lista_de_puntos"][0]
+    assert (p["altura elipsoidal"], p["elevación sobre el nivel del mar"]) == (1381.5, 1405)
+    assert "error" in (await corre("proponer_cambio_variable", variable=altura, valor=1400, tipo_altura="ellipsoidal"))[0]
+    for mal in ({"punto": "V-3", "nuevo": {"altura": 1}}, {"punto": "V-3", "nuevo": {"lat": 1}}, {"punto": "X", "nuevo": {"este": 1}}, {"punto": "V-3"}, {"valor": 2}, {}):
         r, x = await corre("proponer_cambio_variable", variable=lote["id"], **mal)
         assert "error" in r and x is None, mal
 
