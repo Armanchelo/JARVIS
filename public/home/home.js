@@ -1,5 +1,5 @@
 // Portada: un círculo graduado con las secciones; si una tiene más adentro, le sale un segundo círculo.
-import { CLIMA, api, cuandoTexto, diasTexto, duracion, faltan, h, haceTexto, lugarSismo } from '../assets/common.js';
+import { api, CLIMA, cuandoTexto, diaDe, diasTexto, duracion, faltan, faltanEventos, fechaDe, h, haceTexto, horaDe, lugarSismo } from '../assets/common.js';
 import { faseLuna, siguiente, vuelta } from '../panel/logic.js';
 import { crearFondo, crearNube, formaNotas, formaSismos, proyectar } from './cloud.js';
 import { crearPlatica } from '../panel/chat.js';
@@ -17,9 +17,7 @@ const cifra = (valor, nombre) => h('div', { class: 'cifra' }, h('b', {}, valor),
 const vacio = t => h('p', { class: 'vacio' }, t);
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const vivos = nombre => datos[nombre].filter(t => !t.hecho || t.reciente);
-const fechaDe = f => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
-const porVenir = () => (datos.calendario?.eventos ?? []).filter(e => e.todo_el_dia ? e.fin >= fechaDe(new Date()) : new Date(e.fin) >= new Date());
-const diaDe = iso => cuandoTexto(`${iso.slice(0, 10)}T00:00`).replace(/, [^,]*$/, ''), horaDe = iso => cuandoTexto(iso).split(', ').pop();
+const porVenir = () => faltanEventos(datos.calendario);
 function evento(e, hoy) {
   const unDia = e.inicio.slice(0, 10) === e.fin.slice(0, 10), sigue = e.inicio.slice(0, 10) < hoy;   // sigue: empezó otro día
   const fin = !unDia ? `Hasta: ${diaDe(e.fin)}${e.todo_el_dia ? '' : `, ${horaDe(e.fin)}`}` : e.fin !== e.inicio && `Hasta las ${horaDe(e.fin)}`;

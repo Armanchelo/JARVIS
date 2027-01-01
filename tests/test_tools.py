@@ -361,7 +361,7 @@ async def memoria():
             s |= {f"{d['name']}:{x}" for x in d["parameters"]["properties"][campo]["enum"]} if campo else {d["name"]}
         return s
     crud = lambda *tipos: {f"{v}{t}" for t in tipos for v in ("agregar_", "cambiar_", "proponer_borrar:")}
-    leer = {"agenda": {"consultar:pendientes", "consultar:recordatorios", "consultar:alarmas"}, "notas": {"consultar:notas"}, "libros": {"consultar:libros"},
+    leer = {"agenda": {"consultar:pendientes", "consultar:recordatorios", "consultar:alarmas", "consultar_calendario"}, "notas": {"consultar:notas"}, "libros": {"consultar:libros"},
             "casa": {"consultar:luz"}, "archivos": {"buscar_archivos", "leer_archivo"}, "ubicacion": {"mi_ubicacion"},
             "campo": {"consultar:proyectos_campo", "consultar_notas_campo"}, "memoria": set(), "internet": set()}
     escribir = {"agenda": crud("pendiente", "recordatorio", "alarma"), "notas": crud("nota"), "libros": crud("libro"), "casa": {"cambiar_luz"}, "archivos": {"crear_copia"},

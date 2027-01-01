@@ -1128,7 +1128,7 @@ async def calendario() -> dict:
 
 
 TEMAS = {  # nombre, nivel más alto que admite (y con el que inicia), qué abarca
-    "agenda": ("Agenda", 2, "Pendientes, recordatorios, alarmas y temporizadores."),
+    "agenda": ("Agenda", 2, "Pendientes, recordatorios, alarmas y temporizadores. Leer incluye su calendario de Google."),
     "notas": ("Notas", 2, "Las notas de la portada."),
     "libros": ("Libros", 2, "El librero."),
     "casa": ("Casa", 2, "La luz de la maqueta."),

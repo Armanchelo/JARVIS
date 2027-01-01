@@ -62,6 +62,11 @@ export function faltan(iso, ahora = new Date()) {
   return s < 3600 ? `${Math.floor(s / 60)}:${dos(s % 60)}` : `${Math.floor(s / 3600)}:${dos(Math.floor(s % 3600 / 60))}:${dos(s % 60)}`;
 }
 
+export const fechaDe = f => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
+export const diaDe = iso => cuandoTexto(`${iso.slice(0, 10)}T00:00`).replace(/, [^,]*$/, ''), horaDe = iso => cuandoTexto(iso).split(', ').pop();
+/** Del calendario, lo que no ha terminado. */
+export const faltanEventos = (c, ahora = new Date()) => (c?.eventos ?? []).filter(e => e.todo_el_dia ? e.fin >= fechaDe(ahora) : new Date(e.fin) >= ahora);
+
 export function haceTexto(iso) {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4));
   if (min < 60) return `hace ${min} min`;

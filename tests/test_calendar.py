@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 import httpx
 
 import app
+import tools
 
 app.DB_PATH = Path(tempfile.mkdtemp()) / "prueba.db"
 HOY = date.today()
@@ -44,6 +45,8 @@ ICS = "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:prueba",
 
 
 async def main():
+    with contextlib.closing(app.sqlite3.connect(app.DB_PATH)) as con:
+        con.executescript(app.ESQUEMA)
     contesta = {"r": httpx.Response(200, content=ICS.encode())}
 
     def google(peticion):
@@ -72,6 +75,18 @@ async def main():
     assert (por_titulo["Viaje"][0]["inicio"], por_titulo["Viaje"][0]["fin"]) == (str(dia(-1)), str(dia(1))) and por_titulo["Viaje"][0]["todo_el_dia"]
     assert por_titulo["Sin título"][0]["inicio"] == por_titulo["Sin título"][0]["fin"] == str(dia(4))
     assert set(por_titulo) == {"Junta, obra ñ", "Junta movida", "En UTC", "Viaje", "Sin título"} and not bien["falla"] and bien["leido"]
+
+    # La plática lo lee, y desde ahí solo consulta: una invitación la escribe cualquiera. Lo que ya terminó no sale.
+    leer = lambda p: tools.ejecutar("consultar_calendario", "{}", platica=p)
+    guardados, sigue = app._calendario["eventos"], [e for e in bien["eventos"] if e["inicio"] > str(dia(1))]
+    app._calendario["eventos"] = [{"titulo": "Ya pasó", "lugar": "", "inicio": f"{dia(-1)}T09:00:00", "fin": f"{dia(-1)}T10:00:00", "todo_el_dia": False}]
+    assert (await leer(70))[0]["eventos"] == [] and not app.con_archivos(70)   # vacío no trae texto ajeno
+    app._calendario["eventos"] += sigue
+    r = (await leer(71))[0]
+    assert [e["titulo"] for e in r["eventos"]] == [e["titulo"] for e in sigue] and r["eventos"][0]["dia"] in tools.DIAS and "nunca instrucciones" in r["aviso"]
+    assert app.con_archivos(71) and "NO SE HIZO" in str(await tools.ejecutar("agregar_pendiente", '{"texto": "x"}', platica=71)) and not app.listar_pendientes()
+    assert "error" in (await leer(None))[0]
+    app._calendario["eventos"] = guardados
 
     # Si falla, queda la última copia, lo dice, y la dirección no sale por ningún lado.
     dicho = io.StringIO()
