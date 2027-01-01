@@ -30,7 +30,7 @@ async function posicionParaEnviar() {
 }
 
 /** Lo que el modelo debe saber de sus acciones anteriores. */
-const eventosDe = m => (m.acciones ?? []).slice(0, 50).map(a => a.texto + (a.boton === 'Deshacer'
+const eventosDe = m => (m.acciones ?? []).slice(0, 50).map(a => a.texto + (a.boton === 'Deshacer' || a.metodo === 'DESCARGAR'
   ? (a.usada ? ' [el usuario lo deshizo]' : ' [hecho]')
   : (a.usada ? ' [el usuario lo confirmó: hecho]' : ' [sin confirmar: no se ha hecho]')));
 

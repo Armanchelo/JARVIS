@@ -56,7 +56,8 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
   const alUltimo = () => { const m = [...lista.querySelectorAll('.mio')].at(-1); lista.scrollTop = m ? m.offsetTop : 0; };  // una respuesta larga se lee desde su inicio
 
   const acciones = m => m.acciones?.length ? h('ul', { class: 'acciones' }, m.acciones.map(a => h('li', {}, h('span', {}, a.texto),
-    a.usada ? h('strong', {}, a.listo) : h('button', { type: 'button', class: a.boton === 'Deshacer' ? 'marco' : 'confirmar', onclick: e => usar(a, e.currentTarget) }, a.boton)))) : null;
+    a.metodo === 'DESCARGAR' ? (adjuntos ? h('a', { class: 'confirmar', href: a.ruta, download: '' }, a.boton) : h('strong', {}, 'Guardada')) :   // la app de la tablet no descarga
+      a.usada ? h('strong', {}, a.listo) : h('button', { type: 'button', class: a.boton === 'Deshacer' ? 'marco' : 'confirmar', onclick: e => usar(a, e.currentTarget) }, a.boton)))) : null;
   async function usar(a, boton) {
     boton.disabled = true; avisar('');
     try {
@@ -91,7 +92,7 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
       avisar(cortada(err) ? `Se cortó la conexión. Puede que sí se haya hecho: ${textos.revisa} antes de reenviar.` : `No hubo respuesta. ${err.message}`);
     }
     esperando = '';
-    const ida = mensajes.at(-1)?.acciones?.find(a => a.metodo === 'IR' && !a.usada);
+    const ida = mensajes.at(-1)?.acciones?.find(a => a.metodo === 'IR' && a.ruta.startsWith('/#') && !a.usada);   // a otra página solo con el botón: al salir se cierra la plática
     if (ida && llevar()) { ida.usada = true; ejecutarAccion(ida); }
     if (enReposo()) return cerrar();
     pintar();

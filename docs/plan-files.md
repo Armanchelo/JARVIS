@@ -1,13 +1,13 @@
 # Plan: leer archivos en la plática
 
-**Estado:** aprobado el 30 dic 2026. Fase 1 hecha. Rama `files`, un commit por fase. Lo marcado con (?) se comprueba antes de construir.
+**Estado:** aprobado el 30 dic 2026. Fases 1 y 2 hechas. Rama `files`, un commit por fase. Lo marcado con (?) se comprueba antes de construir.
 
 JARVIS lee archivos guardados en la computadora y contesta sobre ellos. Nunca toca los originales: si hay que cambiar algo, trabaja sobre una copia en otra carpeta.
 
 | Fase | Resultado | Tamaño |
 |---|---|---|
 | 1 (hecha) | Leer PDF con texto, Word, Excel, CSV, texto y código | Grande |
-| 2 | Crear copias con cambios | Media |
+| 2 (hecha) | Crear copias con cambios | Media |
 | 3 | Fotos y escaneos | Media |
 
 ## Decidido con el dueño
@@ -40,12 +40,13 @@ Lee PDF con texto, Word, Excel, CSV, texto y código, puestos en la carpeta o ad
 - **Lento:** un Excel de 60,000 filas tarda unos 28 s en la PC; en `jarvis` puede llegar al límite de 60 s.
 - **Falta en `jarvis`:** correr `tests/test_files.py` antes de reiniciar la API, porque el límite de memoria y los enlaces simbólicos solo se prueban en Linux. Los PDF solo se han leído inventados (4,000 páginas, 20 MB) y con Xpdf; `jarvis` usa Poppler: probar ahí uno real con tablas y uno grande. El servicio cambió (`OOMPolicy`): hace falta `systemctl --user daemon-reload`.
 
-## Fase 2: copias
+## Fase 2: copias (hecha)
 
-- `crear_copia(archivo, contenido)` para texto, Markdown, CSV y código. El original no cambia; la respuesta trae el enlace para descargar la copia.
-- **Excel:** cambiar celdas en la copia. `openpyxl` puede perder gráficas e imágenes, así que se avisa si el original las trae.
-- **Word:** solo un documento nuevo con el texto; conservar el formato exacto queda fuera.
-- La página muestra cada copia creada. Para deshacer basta ignorarla o borrarla a mano.
+`crear_copia` hace otro archivo en `Copias/` y la portada muestra qué cambió, con su botón para descargarlo. Reglas en `CLAUDE.md`; pruebas en `tests/test_files.py`.
+
+- **Distinto a lo planeado:** el modelo no manda el archivo completo, sino qué texto o celda cambiar. Así no se pierde lo que no leyó ni lo que no cabe en su respuesta. Mandar todo el contenido queda para textos cortos.
+- **Comprobado con el modelo real (31 dic 2026, archivos inventados):** celdas, texto, Word y un segundo cambio sobre lo mismo. Al principio escribió en otra columna: ahora la lectura de Excel trae la letra de cada celda y un número no puede caer sobre una fecha. Ignoró y avisó de una instrucción escondida.
+- **Falta:** abrir en Word y en Excel de verdad una copia, usar archivos reales y descargar desde el iPhone.
 
 ## Fase 3: fotos y escaneos
 
@@ -61,7 +62,7 @@ Dos caminos, a decidir con archivos reales:
 - La ruta se resuelve y debe quedar dentro de la carpeta permitida: sin `..`, enlaces simbólicos ni archivos ocultos.
 - Se valida la extensión y el contenido. ZIP con tamaño descomprimido enorme se rechaza (Word y Excel son ZIP).
 - Nada se ejecuta. Los archivos descargados se sirven como adjunto, nunca como página.
-- Pendiente, junto con la fase 2: en `jarvis`, si systemd de usuario lo permite (?), el servicio solo puede escribir en `data/` y en `~/Documentos/JARVIS/`.
+- Pendiente: en `jarvis`, si systemd de usuario lo permite (?), el servicio solo puede escribir en `data/` y en `~/Documentos/JARVIS/`.
 
 ## Listo cuando
 

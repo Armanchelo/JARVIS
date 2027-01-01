@@ -79,6 +79,7 @@ JARVIS/
 │   ├── chat.py             la plática: personalidad, memoria y llamada al modelo
 │   ├── tools.py            lo que la plática puede hacer: leer la agenda, crear notas, abrir secciones…
 │   ├── extract.py          saca el texto de PDF, Word y Excel; corre aparte por seguridad
+│   ├── make_copy.py        hace copias de archivos con cambios, sin tocar el original
 │   ├── windows_status.py   memoria, disco y batería cuando corre en Windows
 │   ├── requirements.txt    librerías de Python
 │   └── .env.example        modelo del archivo de claves; el real, .env, no está en git
@@ -181,8 +182,8 @@ El servidor tiene 4 GB de memoria, así que se evita todo lo pesado: por eso SQL
 - **La puerta es Tailscale.** La API no pide contraseña: quien llega a ella ya está dentro de la red del dueño.
 - **Las claves viven en `api/.env`,** fuera de git y de `public/`. Todo lo que está en `public/` lo puede leer el navegador.
 - **Otras páginas no pueden mandar cambios.** La API rechaza los que no vienen de JARVIS.
-- **Los archivos originales no se tocan.** La plática solo lee los de una carpeta. No hay forma de cambiarlos ni borrarlos desde JARVIS.
-- **Un archivo no puede dar órdenes.** Desde que la plática lee uno, ya no puede usar herramientas que cambien datos.
+- **Los archivos originales no se tocan.** La plática solo lee los de una carpeta. No hay forma de cambiarlos ni borrarlos desde JARVIS: si usted pide un cambio, hace una copia en otra carpeta.
+- **Un archivo no puede dar órdenes.** Desde que la plática lee uno, ya no puede usar herramientas que cambien datos; solo hacer copias de archivos.
 
 ## Los otros proyectos
 

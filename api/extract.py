@@ -108,7 +108,7 @@ def _bloques_word(nodo):
             yield from _bloques_word(x)
 
 
-def docx(ruta: Path):
+def bloques_docx(ruta: Path) -> list[str]:
     with abrir_zip(ruta) as z:
         nombres = z.namelist()
         if "word/document.xml" not in nombres:
@@ -121,7 +121,11 @@ def docx(ruta: Path):
                 bloques += ([titulo] if titulo and suyos else []) + suyos
     if not bloques:
         raise NoSePuede("El documento no trae texto; puede tener solo imágenes.")
-    yield from por_renglones(enumerate(bloques, 1), "párrafos")
+    return bloques
+
+
+def docx(ruta: Path):
+    yield from por_renglones(enumerate(bloques_docx(ruta), 1), "párrafos")
 
 
 def _celda(valor, formula) -> str:
@@ -136,6 +140,7 @@ def _celda(valor, formula) -> str:
 
 def xlsx(ruta: Path):
     from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter
     abrir_zip(ruta).close()
     try:
         valores, formulas = (load_workbook(ruta, read_only=True, data_only=d) for d in (True, False))
@@ -150,10 +155,8 @@ def xlsx(ruta: Path):
             for n, (v, f) in enumerate(zip_longest(hoja.iter_rows(values_only=True), otra.iter_rows(values_only=True),
                                                    fillvalue=()), 1):
                 fila = [_celda(*x) for x in zip_longest(v, f)]
-                while fila and not fila[-1]:
-                    fila.pop()
-                if fila:
-                    yield n, f"{n}\t" + "\t".join(fila)
+                if any(fila):  # con su letra: contando tabuladores, el modelo se equivoca de columna
+                    yield n, f"{n}\t" + "\t".join(f"{get_column_letter(k)}: {x}" for k, x in enumerate(fila, 1) if x)
         oculta = "" if hoja.sheet_state == "visible" else " (oculta)"
         for rotulo, texto in por_renglones(renglones(), f"hoja «{hoja.title}»{oculta}, filas"):
             vacio = False
@@ -206,7 +209,8 @@ def leer(ruta: Path, desde: int = 1) -> dict:
             "leido": leidas[0] if len(leidas) == 1 else f"{leidas[0]} — {leidas[-1]}", "texto": "\n\n".join(texto)}
 
 
-if __name__ == "__main__":
+def correr(trabajo) -> None:
+    """Hace el trabajo con la memoria limitada y escribe su resultado, o el error, en JSON."""
     try:
         import resource  # solo en Linux; pdftotext hereda el límite
         resource.setrlimit(resource.RLIMIT_DATA, (MEMORIA, MEMORIA))  # no RLIMIT_AS: ese cuenta también los idiomas del sistema, 220 MB que no se usan
@@ -214,7 +218,7 @@ if __name__ == "__main__":
     except (ImportError, OSError):
         pass
     try:
-        salida = leer(Path(sys.argv[1]), int(sys.argv[2]))
+        salida = trabajo()
     except NoSePuede as e:
         salida = {"error": str(e)}
     except MemoryError:
@@ -224,3 +228,7 @@ if __name__ == "__main__":
         salida = {"error": "El archivo pide demasiada memoria para este equipo." if "out of memory" in str(e)  # así lo dice el lector de XML
                   else "No se pudo leer: el archivo está dañado o no es del tipo que dice su nombre."}
     sys.stdout.buffer.write(json.dumps(salida, ensure_ascii=False).encode())
+
+
+if __name__ == "__main__":
+    correr(lambda: leer(Path(sys.argv[1]), int(sys.argv[2])))

@@ -12,13 +12,13 @@ import shutil
 import sys
 import tempfile
 import zipfile
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 os.environ["FILES_DIR"] = tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 import httpx
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 import app
 import chat
@@ -58,6 +58,88 @@ def pdf(*paginas) -> bytes:
     tabla = "".join(f"{x:010} 00000 n \n" for x in lugares)
     return salida + (f"xref\n0 {len(objetos) + 1}\n0000000000 65535 f \n{tabla}trailer<</Size {len(objetos) + 1}/Root 1 0 R>>\n"
                      f"startxref\n{len(salida)}\n%%EOF").encode()
+
+
+async def copias(web, sube, lee):
+    """Copias con cambios: el original queda igual y, si algo no cuadra, no queda nada a medias."""
+    async def copia(archivo, **pedido):
+        return await web.post("/api/copias", json={"archivo": archivo} | pedido)
+
+    cambia = lambda a, b, **k: {"buscar": a, "poner": b} | k
+    celda = lambda c, v, hoja="Pagos": {"hoja": hoja, "celda": c, "valor": v}
+    antes = {x.name: x.read_bytes() for x in app.ARCHIVOS_DIR.iterdir() if x.is_file()}
+    viejo, utf16 = "año;peña\r\n1;2\r\n1;3\r\n".encode("cp1252"), "\ufeffuno\r\ndos".encode("utf-16-be")
+    for nombre, datos in (("windows.csv", viejo), ("utf16.txt", utf16), ("marca.txt", "\ufeffuno".encode())):
+        await sube(nombre, datos)
+        antes[nombre] = datos
+
+    # Conserva la codificación y los saltos, y dos copias seguidas no chocan.
+    r = (await copia("windows.csv", cambios=[cambia("peña\n1;2", "niño\n9;9")])).json()
+    assert r["cambios"] == ["«peña 1;2» → «niño 9;9»"], r
+    assert (app.COPIAS_DIR / r["copia"]).read_bytes() == "año;niño\r\n9;9\r\n1;3\r\n".encode("cp1252")
+    otra = (await copia("windows.csv", cambios=[cambia("1;", "7;", todas=True)])).json()
+    assert otra["copia"] != r["copia"] and "(2 veces)" in otra["cambios"][0]
+    for nombre, codigo in (("utf16.txt", "utf-16-be"), ("marca.txt", "utf-8")):
+        x = (await copia(nombre, cambios=[cambia("uno", "tres")])).json()["copia"]
+        assert (app.COPIAS_DIR / x).read_bytes() == antes[nombre].decode(codigo).replace("uno", "tres").encode(codigo), nombre
+    x = (await copia("windows.csv", contenido="a\nb")).json()
+    assert (app.COPIAS_DIR / x["copia"]).read_bytes() == b"a\r\nb" and "2 renglones; el original tiene 3" in x["cambios"][0]
+
+    # Excel: la celda, la fecha, y lo demás igual.
+    libro = Workbook()
+    libro.active.title = "Pagos"
+    for fila in (["Fecha", "Monto"], [date(2026, 12, 30), 5], [None, "=B2*2"]):
+        libro.active.append(fila)
+    libro.active.merge_cells("D1:E1")
+    salida = io.BytesIO()
+    libro.save(salida)
+    await sube("libro.xlsx", antes.setdefault("libro.xlsx", salida.getvalue()))
+    x = (await copia("libro.xlsx", celdas=[celda("b2", 6.5), celda("A2", "2027-01-15"), celda("C9", None)])).json()
+    assert x["cambios"][:2] == ["Pagos, B2: «5» → «6.5»", "Pagos, A2: «2026-12-30» → «2027-01-15»"] and "recalculan" in x["avisos"][0] and len(x["avisos"]) == 1, x
+    hoja = load_workbook(app.COPIAS_DIR / x["copia"])["Pagos"]
+    assert hoja["B2"].value == 6.5 and hoja["A2"].value == datetime(2027, 1, 15) and hoja["B3"].value == "=B2*2"
+    with zipfile.ZipFile(salida, "a") as z:
+        z.writestr("xl/media/foto.png", b"x")
+    await sube("foto.xlsx", antes.setdefault("foto.xlsx", salida.getvalue()))
+    assert "gráficas" in (await copia("foto.xlsx", celdas=[celda("B2", 1)])).json()["avisos"][0]
+
+    # Word: un documento nuevo que se puede volver a leer.
+    x = (await copia("contrato.docx", cambios=[cambia("$5", "<8 & 9>\x01")])).json()
+    assert "no conserva formato" in x["avisos"][0]
+    (app.ARCHIVOS_DIR / "vuelta.docx").write_bytes((app.COPIAS_DIR / x["copia"]).read_bytes())
+    assert "Cláusula\t1\nMonto | <8 & 9>\nNotas al pie\nal pie" in (await lee("vuelta.docx")).json()["texto"]
+    (app.ARCHIVOS_DIR / "vuelta.docx").unlink()
+
+    # Lo que no cuadra no crea nada, ni deja restos.
+    await sube("nota.pdf", antes.setdefault("nota.pdf", b"%PDF"))
+    hay = sorted(x.name for x in app.COPIAS_DIR.iterdir())
+    for archivo, pedido, aviso in (
+            ("windows.csv", {"cambios": [cambia("nada", "x")]}, "No se encontró"),
+            ("windows.csv", {"cambios": [cambia("peña", "x"), cambia("1;", "x")]}, "aparece 2 veces"),
+            ("windows.csv", {"cambios": [cambia("peña", "日")]}, "no admite"),
+            ("windows.csv", {"celdas": [celda("B2", 1)]}, "solo sirve en Excel"),
+            ("windows.csv", {}, "solo uno"), ("windows.csv", {"cambios": [cambia("1", "2")], "contenido": "x"}, "solo uno"),
+            ("libro.xlsx", {"celdas": [celda("B2", 1), celda("B2", "=1+1")]}, "fórmulas"),
+            ("libro.xlsx", {"celdas": [celda("B2", 1, "Otra")]}, "Hay: Pagos"),
+            ("libro.xlsx", {"celdas": [celda("XFE1", 1)]}, "no es una celda"),
+            ("libro.xlsx", {"celdas": [celda("E1", 1)]}, "combinada"),
+            ("libro.xlsx", {"celdas": [celda("A2", 1850)]}, "tiene una fecha, 2026-12-30"),
+            ("libro.xlsx", {"cambios": [cambia("5", "6")]}, "use `celdas`"),
+            ("libro.xlsx", {"contenido": "x"}, "solo se pueden cambiar celdas"),
+            ("nota.pdf", {"contenido": "x"}, "PDF"), ("../secreto.txt", {"contenido": "x"}, "No existe")):
+        r = await copia(archivo, **pedido)
+        assert r.status_code >= 400 and aviso in r.json()["detail"], (archivo, pedido, r.text)
+    assert sorted(x.name for x in app.COPIAS_DIR.iterdir()) == hay and not [x for x in hay if x.startswith(".")]
+    assert {x.name: x.read_bytes() for x in app.ARCHIVOS_DIR.iterdir() if x.name in antes} == antes
+
+    # Se baja como archivo, nunca como página, y solo desde Copias.
+    await sube("pagina.html", b"<script>1</script>")
+    x = (await copia("pagina.html", contenido="<b>ñ</b>")).json()["copia"]
+    r = await web.get(f"/api/copias/{x}")
+    assert r.text == "<b>ñ</b>" and r.headers["content-type"] == "application/octet-stream"
+    assert r.headers["content-disposition"].startswith("attachment") and r.headers["x-content-type-options"] == "nosniff"
+    for mala in ("..%2FOriginales%2Fwindows.csv", "..%5COriginales%5Cwindows.csv", "windows.csv", ".oculto"):
+        assert (await web.get(f"/api/copias/{mala}")).status_code == 404, mala
 
 
 async def main():
@@ -133,8 +215,10 @@ async def main():
         libro.save(guardado)
         await sube("pagos.xlsx", guardado.getvalue())
         t = (await lee("pagos.xlsx")).json()["texto"]
-        assert "[hoja «Pagos», filas 1 a 5]" in t and "2\t2026-12-30\t0.3" in t and "5\t\t(fórmula sin calcular)" in t, t
-        assert "[hoja «Otra», filas 1 a 1]\n1\tx" in t, t
+        assert "[hoja «Pagos», filas 1 a 5]" in t and "2\tA: 2026-12-30\tB: 0.3" in t and "5\tB: (fórmula sin calcular)" in t, t
+        assert "[hoja «Otra», filas 1 a 1]\n1\tA: x" in t, t
+
+        await copias(web, sube, lee)
 
         # Dañados e inflados: error claro.
         await sube("falso.xlsx", b"no soy un zip")
@@ -168,6 +252,15 @@ async def main():
     assert r["encontrados"] == 2 and not app.con_archivos(7)
     assert "error" in (await tools.ejecutar("leer_archivo", '{"archivo": "Obra Ñ.txt"}'))[0]  # sin plática no hay candado
 
+    # Copiar sí se puede con el candado, y también lo pone; fuera de una plática, no.
+    pide = '{"archivo": "Obra Ñ.txt", "cambios": [{"buscar": "uno", "poner": "dos"}]}'
+    r, accion = await tools.ejecutar("crear_copia", pide, platica=5)
+    assert app.con_archivos(5) and accion["metodo"] == "DESCARGAR" and "«uno» → «dos»" in accion["texto"], r
+    assert (await tools.ejecutar("crear_copia", pide, platica=5))[1]
+    assert "NO SE HIZO" in (await tools.ejecutar("agregar_pendiente", '{"texto": "malo"}', platica=5))[0]["error"]
+    assert "error" in (await tools.ejecutar("crear_copia", pide))[0]
+    assert "error" in (await tools.ejecutar("crear_copia", pide[:-9], platica=5))[0]  # respuesta cortada del modelo
+
     pedidos = []
 
     def modelo(peticion):
@@ -185,9 +278,9 @@ async def main():
     assert sum("NO SE HIZO" in x.get("output", "") for x in pedidos[2]["input"]) == 4
     pedidos.clear()
     r = await app.platicar(app.Platica(mensajes=[pregunta], platica=7))
-    assert {t["name"] for t in pedidos[0]["tools"]} == tools.SOLO_LEEN and chat.CON_ARCHIVOS in pedidos[0]["instructions"]
+    assert {t["name"] for t in pedidos[0]["tools"]} == tools.CON_ARCHIVO_LEIDO and chat.CON_ARCHIVOS in pedidos[0]["instructions"]
     assert app.listar_pendientes() == [] and app.listar_recuerdos() == []
-    assert tools.SOLO_LEEN < {d["name"] for d in tools.DEFINICIONES}
+    assert tools.CON_ARCHIVO_LEIDO < {d["name"] for d in tools.DEFINICIONES}
     # Otra plática sigue normal.
     assert not app.con_archivos(8) and (await tools.ejecutar("agregar_pendiente", '{"texto": "bueno"}', platica=8))[1]
 

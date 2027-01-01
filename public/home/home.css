@@ -130,7 +130,7 @@ textarea::placeholder, input::placeholder { color: var(--medio); opacity: 1; }
 .suyo > * + * { margin-top: 12px; } .suyo :is(h2, h3) { font-size: 20px; font-weight: 650; color: var(--texto); margin-bottom: 0; } .suyo :is(ul, ol) { padding-left: 24px; } .suyo pre { overflow-x: auto; } .suyo a { color: var(--cian); text-decoration: underline; text-underline-offset: 3px; }
 .pl-fuentes { font-size: 16px; color: var(--medio); }
 #mensajes .acciones { list-style: none; padding: 0; } .acciones li { display: flex; align-items: center; gap: 18px; padding: 12px 0; border-top: 1px solid var(--linea); } .acciones li span { flex: 1; min-width: 0; } .acciones strong { font-weight: 550; color: var(--cian); }
-.acciones button { height: 44px; padding: 0 20px; border-radius: 22px; border: 1px solid var(--grado); } .acciones button:hover { border-color: var(--cian); } .acciones .confirmar { background: var(--cian); border-color: var(--cian); color: #021523; font-weight: 650; }
+.acciones button { height: 44px; padding: 0 20px; border-radius: 22px; border: 1px solid var(--grado); } .acciones button:hover { border-color: var(--cian); } .acciones a { height: 44px; padding: 0 20px; border-radius: 22px; display: flex; align-items: center; text-decoration: none; } .acciones .confirmar { background: var(--cian); border-color: var(--cian); color: #021523; font-weight: 650; }
 .falla { color: var(--ambar); } .falla:empty { display: none; } #platica > .falla { padding: 10px 0; }
 .platicando #hoja { visibility: hidden; }
 

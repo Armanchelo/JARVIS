@@ -44,10 +44,11 @@ import httpx
 from urllib.parse import quote, urlparse
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import chat  # también carga api/.env
 import extract
+import make_copy
 import windows_status
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -56,6 +57,7 @@ CAMPO_DIR = RAIZ / "data" / "campo"  # fotos de las Notas de campo de SHParro
 # Los archivos que JARVIS puede leer en la plática. En Windows (desarrollo) quedan dentro de data/.
 ARCHIVOS_DIR = Path(os.environ.get("FILES_DIR") or (RAIZ / "data" / "files" if os.name == "nt" else "~/Documentos/JARVIS")
                     ).expanduser() / "Originales"
+COPIAS_DIR = ARCHIVOS_DIR.parent / "Copias"  # las que hace JARVIS con cambios; los originales no se tocan
 
 # Un cliente compartido: reutiliza conexiones y gasta menos memoria.
 client = httpx.AsyncClient(timeout=15.0, follow_redirects=True,
@@ -631,9 +633,9 @@ def poner_candado(platica: int) -> None:
     ejecutar("INSERT OR IGNORE INTO platicas_con_archivos (platica) VALUES (?)", (platica,))
 
 
-def _archivo(ruta: str) -> Path:
+def _archivo(ruta: str, carpeta: Path = ARCHIVOS_DIR) -> Path:
     """La ruta de un archivo dentro de la carpeta permitida: sin salirse, sin ocultos y sin enlaces."""
-    base, partes = ARCHIVOS_DIR.resolve(), re.split(r"[\\/]", ruta)
+    base, partes = carpeta.resolve(), re.split(r"[\\/]", ruta)
     destino = base
     for x in partes:
         destino = destino / x
@@ -664,6 +666,18 @@ def listar_archivos() -> list[dict]:
     return sorted(lista, key=lambda x: x["cambiado"], reverse=True)
 
 
+def _guardar_sin_reemplazar(listo: Path, tallo: str, tipo: str) -> str:
+    """Le pone su nombre a un archivo ya completo. Si ese nombre existe agrega «(2)»."""
+    for n in range(1, 1000):
+        destino = listo.with_name(f"{tallo}{f' ({n})' if n > 1 else ''}{tipo}")
+        try:
+            os.link(listo, destino)  # falla si ya existe: así es imposible sobrescribir
+            return destino.name
+        except FileExistsError:
+            continue
+    raise HTTPException(409, "Ya hay demasiados archivos con ese nombre.")
+
+
 @app.put("/api/archivos/{nombre}")
 async def subir_archivo(nombre: str, request: Request) -> dict:
     """Guarda un archivo adjunto (el cuerpo crudo). Nunca reemplaza: si el nombre ya existe agrega «(2)»."""
@@ -676,30 +690,17 @@ async def subir_archivo(nombre: str, request: Request) -> dict:
     recibido = ARCHIVOS_DIR / f".{uuid.uuid4().hex}"
     try:
         await _recibir(request, recibido, MAX_ARCHIVO, "El archivo supera 25 MB.")
-        for n in range(1, 1000):
-            destino = ARCHIVOS_DIR / f"{tallo}{f' ({n})' if n > 1 else ''}{tipo}"
-            try:
-                os.link(recibido, destino)  # falla si ya existe: así es imposible sobrescribir
-                return {"archivo": destino.name}
-            except FileExistsError:
-                continue
-        raise HTTPException(409, "Ya hay demasiados archivos con ese nombre.")
+        return {"archivo": _guardar_sin_reemplazar(recibido, tallo, tipo)}
     finally:
         recibido.unlink(missing_ok=True)
 
 
-@app.get("/api/archivos/{ruta:path}/texto")
-def texto_de_archivo(ruta: str, desde: int = Query(1, ge=1)) -> dict:
-    """El texto por partes. `siguiente` dice desde dónde seguir, o null si ya no falta nada."""
-    archivo = _archivo(ruta)
-    if archivo.suffix.lower() not in extract.LECTORES:
-        raise HTTPException(415, "Ese tipo de archivo todavía no se puede leer.")
-    if archivo.stat().st_size > MAX_ARCHIVO:
-        raise HTTPException(413, "El archivo supera 25 MB.")
+def _aparte(programa: str, *argumentos, entrada: bytes = b"") -> dict:
+    """Corre extract.py o make_copy.py en otro proceso y devuelve su respuesta."""
     with _leyendo:
         try:
-            r = subprocess.run([sys.executable, extract.__file__, str(archivo), str(desde)], capture_output=True,
-                               stdin=subprocess.DEVNULL, timeout=ESPERA_LECTURA)
+            r = subprocess.run([sys.executable, programa, *map(str, argumentos)], capture_output=True, input=entrada,
+                               timeout=ESPERA_LECTURA)
         except subprocess.TimeoutExpired:
             raise HTTPException(422, "El archivo tardó demasiado en leerse.")
     if r.stderr:
@@ -711,6 +712,70 @@ def texto_de_archivo(ruta: str, desde: int = Query(1, ge=1)) -> dict:
     if "error" in datos:
         raise HTTPException(422, datos["error"])
     return datos
+
+
+def _legible(ruta: str) -> Path:
+    archivo = _archivo(ruta)
+    if archivo.suffix.lower() not in extract.LECTORES:
+        raise HTTPException(415, "Ese tipo de archivo todavía no se puede leer.")
+    if archivo.stat().st_size > MAX_ARCHIVO:
+        raise HTTPException(413, "El archivo supera 25 MB.")
+    return archivo
+
+
+@app.get("/api/archivos/{ruta:path}/texto")
+def texto_de_archivo(ruta: str, desde: int = Query(1, ge=1)) -> dict:
+    """El texto por partes. `siguiente` dice desde dónde seguir, o null si ya no falta nada."""
+    return _aparte(extract.__file__, _legible(ruta), desde)
+
+
+class CambioTexto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    buscar: str = Field(min_length=1, max_length=20000)
+    poner: str = Field(max_length=20000)
+    todas: bool = False
+
+
+class CambioCelda(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hoja: str
+    celda: str
+    valor: bool | int | float | str | None
+
+
+class Copia(BaseModel):
+    archivo: str
+    cambios: list[CambioTexto] | None = Field(None, min_length=1, max_length=100)
+    celdas: list[CambioCelda] | None = Field(None, min_length=1, max_length=100)
+    contenido: str | None = Field(None, min_length=1, max_length=200_000)
+
+
+@app.post("/api/copias")
+def crear_copia(c: Copia) -> dict:
+    """Otro archivo con los cambios, en Copias/. Del original solo se lee."""
+    if sum(x is not None for x in (c.cambios, c.celdas, c.contenido)) != 1:
+        raise HTTPException(422, "Mande cambios, celdas o contenido: solo uno de los tres.")
+    original = _legible(c.archivo)
+    if original.suffix.lower() == ".pdf":
+        raise HTTPException(415, "De un PDF no se pueden hacer copias con cambios.")
+    COPIAS_DIR.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(COPIAS_DIR).free < 2 * 1024 ** 3:  # los datos de JARVIS están en el mismo disco
+        raise HTTPException(507, "Queda menos de 2 GB libres en el disco.")
+    listo = COPIAS_DIR / f".{uuid.uuid4().hex}"
+    try:
+        r = _aparte(make_copy.__file__, original, listo, entrada=c.model_dump_json().encode())
+        nombre = _guardar_sin_reemplazar(listo, f"{original.stem[:80]} (copia {datetime.now():%Y-%m-%d %H.%M})", original.suffix)
+        return {"copia": nombre} | r
+    finally:
+        listo.unlink(missing_ok=True)
+
+
+@app.get("/api/copias/{nombre}")
+def descargar_copia(nombre: str) -> FileResponse:
+    """Siempre como descarga: una copia en HTML no debe abrirse como página de JARVIS."""
+    archivo = _archivo(nombre, COPIAS_DIR)
+    return FileResponse(archivo, media_type="application/octet-stream", filename=archivo.name,
+                        headers={"X-Content-Type-Options": "nosniff"})
 
 
 # --------------------------------------------------------------------- Memoria
@@ -850,7 +915,7 @@ TEMAS = {  # nombre, nivel más alto que admite (y con el que inicia), qué abar
     "notas": ("Notas", 2, "Las notas de la portada."),
     "libros": ("Libros", 2, "El librero."),
     "casa": ("Casa", 2, "La luz de la maqueta."),
-    "archivos": ("Archivos", 1, "Buscar y leer en su carpeta de archivos y en los que adjunte."),
+    "archivos": ("Archivos", 2, "Buscar y leer en su carpeta de archivos y en los que adjunte. Cambiar es hacer una copia: el original no se toca."),
     "ubicacion": ("Ubicación", 2, "Dónde está este equipo. Cambiar es proponer otra ciudad para el clima."),
     "campo": ("Notas de campo", 1, "Los proyectos y notas de SHParro."),
     "memoria": ("Memoria", 2, "Recuerdos y resúmenes. Con «Solo leer» usa los que hay y no guarda nuevos."),

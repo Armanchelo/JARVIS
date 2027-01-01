@@ -148,6 +148,29 @@ async def main():
     tools.SHPARRO.write_text(json.dumps([{"id": i, "name": i, "description": "d"} for i in ("mapas", "otra")]), "utf-8")
     guia = lambda: ejecutar("consultar", '{"que": "herramientas_shparro"}')
     assert [t["guia"] for t in (await guia())[0]] == ["(sin guía)"] * 2
+    # Capas de ArMAPS: las del catálogo de SHParro y, si INEGI contesta, las del Mapa Digital.
+    (tools.SHPARRO.parent / "tools" / "armaps").mkdir(parents=True)
+    (tools.SHPARRO.parent / "tools" / "armaps" / "layers.js").write_text(
+        'layers: [{ id: "vias", title: "Carreteras", layer: "x" },\n{\n  id: "ran",\n  title: "Ejidos (2021)" }]', "utf-8")
+    capacidades, inegi = app.mdm61_capacidades, []
+
+    async def mapa_digital():
+        if not inegi:
+            raise app.HTTPException(502, "INEGI no responde.")
+        return app.Response(inegi[0])
+    app.mdm61_capacidades = mapa_digital
+    r, _ = await ejecutar("consultar", '{"que": "capas_armaps"}')
+    assert r["capas"] == {"vias": "Carreteras", "ran": "Ejidos (2021)"} and "INEGI" in r["falta"]
+    inegi.append('<?xml version="1.0" encoding="ISO-8859-1"?><C><Layer><Title>Todo</Title><Layer><Name>c206</Name><Title>Curvas ñ</Title></Layer></Layer></C>')
+    r, _ = await ejecutar("consultar", '{"que": "capas_armaps"}')
+    assert r["capas"]["mdm61-c206"] == "Curvas ñ" and len(r["capas"]) == 3 and "falta" not in r
+    r, a = await ejecutar("abrir_capas", '{"capas": ["vias", "mdm61-c206"]}')
+    assert a["ruta"] == "/shparro/#tool=armaps&layers=vias,mdm61-c206" and a["texto"] == "ArMAPS con Carreteras, Curvas ñ", r
+    for malas in ('["nada"]', "[]", '"vias"', str(["vias"] * 7).replace("'", '"')):
+        r, a = await ejecutar("abrir_capas", f'{{"capas": {malas}}}')
+        assert "error" in r and a is None, malas
+    app.mdm61_capacidades = capacidades
+
     (tools.SHPARRO.parent / "docs").mkdir()
     (tools.SHPARRO.parent / "docs" / "user-guide.md").write_text(
         "# Guía\n\nIntro\n\n## mapas\n\n- Cuadrícula 1:10,000\n\n## vieja\n\n- x\n", "utf-8")
@@ -179,7 +202,7 @@ async def main():
 
     # Tope de rondas; en la última ya no puede pedir herramientas.
     r, p = await platicar([llama("consultar", que="luz")])
-    assert len(p) == chat.MAX_RONDAS + 1 and p[-1]["tool_choice"] == "none"
+    assert len(p) == chat.MAX_RONDAS + 1 and "tools" in p[-2] and "tools" not in p[-1]
 
     # Con búsqueda en internet no recibe ninguna herramienta de JARVIS.
     _, p = await platicar([dice("ok")], buscar=True)
@@ -313,7 +336,7 @@ async def memoria():
     assert set(tools.TEMA_CONSULTA) <= set(tools.CONSULTAS) and set(tools.TEMA_TIPO) == set(tools.TIPOS)
     completos = app.permisos()
     assert completos == {k: t[1] for k, t in app.TEMAS.items()} and tools.ofrecidas(completos) == DEFINICIONES
-    assert {d["name"] for d in tools.ofrecidas(completos, True)} == tools.SOLO_LEEN and tools.limites(completos) == ""
+    assert {d["name"] for d in tools.ofrecidas(completos, True)} == tools.CON_ARCHIVO_LEIDO and tools.limites(completos) == ""
     assert not any("permisos" in x for x in [*tools.CONSULTAS.values(), *(t["ruta"] for t in tools.TIPOS.values())])
 
     def vistas(p, candado=False):
@@ -327,7 +350,7 @@ async def memoria():
     leer = {"agenda": {"consultar:pendientes", "consultar:recordatorios"}, "notas": {"consultar:notas"}, "libros": {"consultar:libros"},
             "casa": {"consultar:luz"}, "archivos": {"buscar_archivos", "leer_archivo"}, "ubicacion": {"mi_ubicacion"},
             "campo": {"consultar:proyectos_campo", "consultar_notas_campo"}, "memoria": set(), "internet": set()}
-    escribir = {"agenda": crud("pendiente", "recordatorio"), "notas": crud("nota"), "libros": crud("libro"), "casa": {"cambiar_luz"},
+    escribir = {"agenda": crud("pendiente", "recordatorio"), "notas": crud("nota"), "libros": crud("libro"), "casa": {"cambiar_luz"}, "archivos": {"crear_copia"},
                 "ubicacion": {"proponer_ubicacion"}, "memoria": crud("recuerdo") | {"proponer_recuerdo"}}
     for tema, (_, tope, _) in app.TEMAS.items():
         for n in range(tope + 1):
@@ -341,7 +364,7 @@ async def memoria():
                 r, a = await ejecutar(nombre, json.dumps(args))
                 assert "no le dio permiso" in r["error"] and a is None, (x, r)
     nada = dict.fromkeys(app.TEMAS, 0)
-    assert vistas(nada, True) == {f"consultar:{x}" for x in ("dia", "equipo", "clima_espacial", "avisos_gps", "herramientas_shparro")} | {
+    assert vistas(nada, True) == {f"consultar:{x}" for x in ("dia", "equipo", "clima_espacial", "avisos_gps", "herramientas_shparro", "capas_armaps")} | {
         "consultar_lugar", "consultar_rgna", "consultar_predio"}
     assert "error" in (await ejecutar("cambiar_permiso", '{"id_": "agenda", "nivel": 2}'))[0]
     assert "error" in (await ejecutar("consultar", "[]"))[0]
@@ -357,7 +380,7 @@ async def memoria():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app), base_url="http://x") as c:
         poner = lambda tema, n: c.put(f"/api/platica/permisos/{tema}", json={"nivel": n})
         platica = lambda **k: c.post("/api/platica", json={"mensajes": [{"role": "user", "content": "x"}]} | k)
-        assert (await poner("archivos", 2)).status_code == 422 and (await poner("agenda", 3)).status_code == 422
+        assert (await poner("campo", 2)).status_code == 422 and (await poner("agenda", 3)).status_code == 422
         assert (await poner("otro", 1)).status_code == 404 and app.permisos() == completos
         await platica()
         assert vistos[-1]["tools"] == DEFINICIONES and "gusta el mole" in vistos[-1]["instructions"]
