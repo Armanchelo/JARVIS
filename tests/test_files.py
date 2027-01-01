@@ -14,6 +14,7 @@ import tempfile
 import zipfile
 from datetime import date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 os.environ["FILES_DIR"] = tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
@@ -62,6 +63,7 @@ def pdf(*paginas) -> bytes:
 
 async def copias(web, sube, lee):
     """Copias con cambios: el original queda igual y, si algo no cuadra, no queda nada a medias."""
+    app.shutil.disk_usage = lambda _: SimpleNamespace(free=2 ** 40)  # el /tmp de jarvis es memoria: 1.7 GB
     async def copia(archivo, **pedido):
         return await web.post("/api/copias", json={"archivo": archivo} | pedido)
 
@@ -131,6 +133,10 @@ async def copias(web, sube, lee):
         assert r.status_code >= 400 and aviso in r.json()["detail"], (archivo, pedido, r.text)
     assert sorted(x.name for x in app.COPIAS_DIR.iterdir()) == hay and not [x for x in hay if x.startswith(".")]
     assert {x.name: x.read_bytes() for x in app.ARCHIVOS_DIR.iterdir() if x.name in antes} == antes
+
+    app.shutil.disk_usage = lambda _: SimpleNamespace(free=2 ** 30)
+    assert (await copia("windows.csv", contenido="x")).status_code == 507
+    app.shutil.disk_usage = lambda _: SimpleNamespace(free=2 ** 40)
 
     # Se baja como archivo, nunca como página, y solo desde Copias.
     await sube("pagina.html", b"<script>1</script>")
