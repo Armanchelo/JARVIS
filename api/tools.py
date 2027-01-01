@@ -105,7 +105,7 @@ SECCIONES = {
     "casa": ("Casa", {"toda": "Toda", "cuarto": "Cuarto", "comedor": "Comedor", "cocina": "Cocina", "bano": "Baño",
                       "sala": "Sala"}),
     "jarvis": ("JARVIS", {"personalidad": "Personalidad", "sobre-mi": "Sobre mí", "permisos": "Permisos",
-                          "memoria": "Memoria", "uso": "Uso"}),
+                          "memoria": "Memoria", "voz": "Voz", "uso": "Uso"}),
 }
 
 
@@ -371,7 +371,8 @@ _LIBRO = {"autor": _TEXTO, "estado": _ESTADO, "notas": _TEXTO}
 
 DEFINICIONES = [
     _def("consultar", "Lee datos actuales de JARVIS. dia: clima de hoy (sin pronóstico de otros días), dólar y sismos "
-         "recientes. equipo: memoria, disco, batería y servicios de la computadora donde corre JARVIS ahora; null es que no se puede leer. "
+         "recientes. equipo: memoria, disco, batería y servicios de la computadora donde corre JARVIS ahora; null es que no se puede leer. En tailscale, "
+         "los equipos de la red privada: cuáles están en línea, cuándo se vio a los demás y si su llave venció (hay que volver a iniciar sesión ahí). "
          "clima_espacial: Kp y riesgo para RTK. avisos_gps: estado de la constelación GPS y NANU. "
          "proyectos_campo: proyectos de Notas de campo. herramientas_shparro: las herramientas web (ArMAPS, CEM, Replanteo, "
          "TRAN-ALL, UTM, Cielo GNSS…) con su enlace y su guía: qué hace cada una, qué no y dónde está cada opción.",

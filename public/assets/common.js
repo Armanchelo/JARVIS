@@ -77,6 +77,9 @@ export function lugarSismo(texto) {
 }
 
 const GB = 1024 ** 3;
+/** Cómo está un equipo de la red de Tailscale. */
+export const enRed = e => e.en_linea ? 'En línea' : [e.llave_vencida && 'Llave vencida', e.visto ? haceTexto(e.visto) : 'Sin conexión'].filter(Boolean).join(', ').replace(/^h/, 'H');
+
 export const gb = b => (b / GB).toFixed(1);
 
 export function duracion(seg) {

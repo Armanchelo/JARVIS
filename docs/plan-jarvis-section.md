@@ -9,7 +9,7 @@ Un solo lugar para ver y configurar a JARVIS. Es una sección más de la portada
 | 1 (hecha) | Sección con Personalidad, Memoria y Uso | Media |
 | 2 (hecha) | Sobre mí: editar el perfil desde la página | Chica |
 | 3 (hecha) | Permisos por tema | Media |
-| 4 | Voz: cómo habla JARVIS | Media |
+| 4 (hecha) | Voz: cómo habla JARVIS | Media |
 
 ## Decidido con el dueño
 

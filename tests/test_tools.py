@@ -34,6 +34,23 @@ def dice(texto):
     return {"type": "message", "content": [{"type": "output_text", "text": texto}]}
 
 
+def prueba_equipos():
+    nunca = "0001-01-01T00:00:00Z"
+    def e(nombre, **x):
+        return {"HostName": "localhost", "DNSName": f"{nombre}.red.ts.net.", "OS": "linux", "Online": True, "LastSeen": nunca} | x
+    r = app._equipos({"Self": e("jarvis"), "Peer": {
+        "a": e("vieja", Online=False, LastSeen="2026-06-07T01:22:27.1Z", KeyExpiry="2026-06-06T01:22:11Z"),
+        "b": e("tablet", Online=False, LastSeen="2026-12-31T20:00:00Z", KeyExpiry=None),
+        "c": e("iphone", KeyExpiry="2999-01-01T00:00:00Z")}})
+    assert [x["nombre"] for x in r] == ["jarvis", "iphone", "tablet", "vieja"]
+    assert [x["llave_vencida"] for x in r] == [False, False, False, True]
+    assert r[0]["este"] and r[1]["visto"] is None and app.datetime.fromisoformat(r[2]["visto"]).timestamp() == 1798747200
+    assert app._equipos({"Self": e("solo"), "Peer": None})[0]["nombre"] == "solo"
+
+
+prueba_equipos()
+
+
 async def platicar(*rondas, **extra):
     """Cada ronda es la lista de items que «contesta» el modelo, o un código de error HTTP."""
     pedidos = []

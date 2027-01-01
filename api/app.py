@@ -564,13 +564,45 @@ def _como_se_dice(texto: str) -> str:
     return texto.replace("SHParro", "Shaparro")
 
 
+class Silencio(BaseModel):
+    desde: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    hasta: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+@app.get("/api/platica/voz")
+def leer_silencio() -> dict:
+    desde, _, hasta = (ajuste("silencio") or "").partition("-")
+    return {"silencio": {"desde": desde, "hasta": hasta} if desde else None}
+
+
+@app.put("/api/platica/voz")
+def cambiar_silencio(s: Silencio | None = None) -> dict:
+    """Las horas en que JARVIS no lee sus respuestas, en ningún equipo. Sin cuerpo (o null) las quita."""
+    if s and s.desde == s.hasta:
+        raise HTTPException(422, "Las dos horas son iguales.")
+    guardar_ajuste("silencio", f"{s.desde}-{s.hasta}" if s else "")
+    return leer_silencio()
+
+
+def _en_silencio(hora: str) -> bool:
+    s = leer_silencio()["silencio"]
+    if not s:
+        return False
+    if s["desde"] < s["hasta"]:
+        return s["desde"] <= hora < s["hasta"]
+    return hora >= s["desde"] or hora < s["hasta"]  # cruza la medianoche
+
+
 class Hablar(BaseModel):
     texto: str = Field(min_length=1, max_length=500)
+    probar: bool = False  # el botón «Probar» suena también en horas de silencio
 
 
 @app.post("/api/hablar")
 async def hablar(p: Hablar) -> Response:
-    """Lee un texto corto con la voz de JARVIS y devuelve un WAV. No se guarda nada."""
+    """Lee un texto corto con la voz de JARVIS y devuelve un WAV; en horas de silencio, 204. No se guarda nada."""
+    if not p.probar and await asyncio.to_thread(_en_silencio, datetime.now().strftime("%H:%M")):
+        return Response(status_code=204)
     try:
         r = await client.post(HABLA_URL, content=_como_se_dice(p.texto).encode(), timeout=30)
         return Response(r.raise_for_status().content, media_type="audio/wav")
@@ -1033,8 +1065,34 @@ def _servicio(nombre: str, usuario: bool) -> bool:
         return False
 
 
+def _equipos(estado: dict) -> list[dict]:
+    """Los equipos de la red, de `tailscale status --json`: este, los que están en línea y los demás, del más reciente al más viejo."""
+    def fecha(t: str | None) -> datetime | None:
+        return datetime.fromisoformat(t).astimezone() if t and not t.startswith("0001") else None  # 0001: nunca, o en línea
+
+    equipos = []
+    for e in [estado["Self"], *(estado.get("Peer") or {}).values()]:
+        visto, vence = fecha(e.get("LastSeen")), fecha(e.get("KeyExpiry"))
+        equipos.append({
+            "nombre": e["DNSName"].split(".")[0] or e["HostName"],  # el iPhone dice llamarse «localhost»
+            "sistema": e["OS"], "este": e is estado["Self"], "en_linea": e["Online"],
+            "visto": visto.isoformat(timespec="minutes") if visto and not e["Online"] else None,
+            "llave_vencida": bool(vence and vence < datetime.now(timezone.utc)),
+        })
+    return sorted(equipos, key=lambda e: (e["este"], e["en_linea"], e["visto"] or ""), reverse=True)
+
+
+def _tailscale() -> list[dict] | None:
+    exe = shutil.which("tailscale") or os.path.expandvars(r"%ProgramFiles%\Tailscale\tailscale.exe")
+    try:
+        estado = json.loads(subprocess.run([exe, "status", "--json"], capture_output=True, timeout=3).stdout)
+        return _equipos(estado) if estado["BackendState"] == "Running" else None
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return None
+
+
 def _sistema() -> dict:
-    quien = {"hora": datetime.now(timezone.utc).isoformat(), "equipo": platform.node()}
+    quien = {"hora": datetime.now(timezone.utc).isoformat(), "equipo": platform.node(), "tailscale": _tailscale()}
     if os.name == "nt":
         return quien | windows_status.leer()
     mem = {"MemTotal": 0, "MemAvailable": 0, "SwapTotal": 0, "SwapFree": 0} | _meminfo()

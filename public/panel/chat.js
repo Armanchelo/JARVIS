@@ -111,7 +111,7 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
   document.addEventListener('visibilitychange', () => { if (document.hidden) { micro?.cancelar(); guardar(); } });
 
   return {
-    nodos, bocina: habla.boton, callar: habla.callar, pintar, cerrar, alUltimo, inp, hay: () => mensajes.length > 0,
+    nodos, bocina: habla.boton, decir: habla.di, callar() { micro?.cancelar(); habla.callar(); }, pintar, cerrar, alUltimo, inp, hay: () => mensajes.length > 0,
     esperando: () => !!(esperando || micro?.estado() || habla.hablando()),
     enUso: () => !!(esperando || micro?.estado() || mensajes.length || inp.value || document.activeElement === inp),
     centro: () => micro?.estado() ? ['···', micro.estado() === 'oyendo' ? 'te escucho' : 'un momento'] : esperando ? ['···', 'pensando'] : mensajes.length ? [mensajes.length, mensajes.length === 1 ? 'mensaje' : 'mensajes'] : ['Hola', micro ? 'toca para hablarme' : 'toca para escribirme'],

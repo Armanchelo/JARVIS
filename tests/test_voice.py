@@ -86,6 +86,21 @@ async def main() -> None:
             for habla, estado in ((500, 502), (None, 503)):
                 assert (await c.post("/api/hablar", json={"texto": "Buenas noches, señor."})).status_code == estado
 
+            # Horas de silencio: cruzan la medianoche, callan a todos los equipos y «Probar» suena igual.
+            habla = 200
+            for cuerpo in ({"desde": "25:00", "hasta": "07:00"}, {"desde": "07:00", "hasta": "07:00"}, {"desde": "07:00"}):
+                assert (await c.put("/api/platica/voz", json=cuerpo)).status_code == 422
+            noche = {"desde": "22:00", "hasta": "07:00"}
+            assert (await c.put("/api/platica/voz", json=noche)).json() == {"silencio": noche} == (await c.get("/api/platica/voz")).json()
+            assert [app._en_silencio(h) for h in ("21:59", "22:00", "00:00", "06:59", "07:00")] == [False, True, True, True, False]
+            await c.put("/api/platica/voz", json={"desde": "13:00", "hasta": "15:00"})
+            assert [app._en_silencio(h) for h in ("12:59", "13:00", "15:00")] == [False, True, False]
+            en_silencio, app._en_silencio = app._en_silencio, lambda _: True
+            assert (await c.post("/api/hablar", json={"texto": "Buenas noches, señor."})).status_code == 204
+            assert (await c.post("/api/hablar", json={"texto": "Buenas noches, señor.", "probar": True})).status_code == 200
+            app._en_silencio = en_silencio
+            assert (await c.put("/api/platica/voz", json=None)).json() == {"silencio": None} and not app._en_silencio("23:00")
+
             # Al modelo le llega el aviso solo si lo último se dictó.
             for marcas, avisa in (([True], True), ([None], False), ([True, None], False)):
                 r = await c.post("/api/platica", json={"mensajes": [{"role": "user", "content": "hola", "voz": m} for m in marcas]})

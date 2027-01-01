@@ -37,27 +37,34 @@ export function frases(md) {
   return trozos;
 }
 
-async function pedir(texto, signal) {
-  const r = await fetch('/api/hablar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto }), signal });
+// Los ajustes de este equipo. Las horas de silencio son de todos y las aplica el servidor.
+const GUARDADO = { hablar: 'no', 'voz-velocidad': '1', 'voz-volumen': '1' };
+export const ajusteVoz = clave => localStorage.getItem(clave) ?? GUARDADO[clave];
+export function cambiarAjusteVoz(clave, valor) { localStorage.setItem(clave, valor); dispatchEvent(new Event('ajuste-voz')); }
+
+/** Un trozo en audio, o null si son horas de silencio. */
+async function pedir(texto, signal, probar) {
+  const r = await fetch('/api/hablar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto, probar }), signal });
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `No se pudo hablar (${r.status}).`);
-  return r.blob();
+  return r.status === 204 ? null : r.blob();
 }
 
 /** Bocina: enciende o apaga la voz en este equipo y, mientras habla, la calla. */
 export function crearHabla({ avisar }) {
   const audio = new Audio();                                                   // siempre el mismo: el iPhone y la tablet solo dejan sonar al que ya sonó con un toque
-  let activa = localStorage.getItem('hablar') === 'si', turno = null, mudo;
+  const activa = () => ajusteVoz('hablar') === 'si';
+  let turno = null, mudo;
   const boton = h('button', { type: 'button', class: 'globo bocina', onclick() {
     if (turno) return callar();
-    activa = !activa; localStorage.setItem('hablar', activa ? 'si' : 'no'); preparar(); marcar();
+    cambiarAjusteVoz('hablar', activa() ? 'no' : 'si'); preparar();
   } });
   function marcar() {
-    boton.setAttribute('aria-pressed', String(activa)); boton.title = turno ? 'Callar' : 'Leer las respuestas en voz alta'; boton.setAttribute('aria-label', boton.title);
-    boton.innerHTML = `<svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="${turno ? 'M5.500 5.500h13v13h-13z' : `M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z${activa ? 'M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11' : 'M16 9.500l5 5M21 9.500l-5 5'}`}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    boton.setAttribute('aria-pressed', String(activa())); boton.title = turno ? 'Callar' : 'Leer las respuestas en voz alta'; boton.setAttribute('aria-label', boton.title);
+    boton.innerHTML = `<svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="${turno ? 'M5.500 5.500h13v13h-13z' : `M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z${activa() ? 'M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11' : 'M16 9.500l5 5M21 9.500l-5 5'}`}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   }
   /** Se llama dentro de un toque: suena un instante en silencio para que después el navegador deje hablar. */
-  function preparar() {
-    if (!activa || turno) return;
+  function preparar(probar) {
+    if (!(probar || activa()) || turno) return;
     audio.src = mudo ??= URL.createObjectURL(new Blob([aWav(new Float32Array(800))], { type: 'audio/wav' }));
     audio.play().catch(() => {});
   }
@@ -70,30 +77,37 @@ export function crearHabla({ avisar }) {
         audio.onended = ok; audio.onerror = () => mal(new Error('No se pudo reproducir la voz.'));
         signal.addEventListener('abort', () => mal(signal.reason), { once: true });
       });
-      audio.src = url;
+      audio.src = url; audio.playbackRate = Number(ajusteVoz('voz-velocidad')); audio.volume = Number(ajusteVoz('voz-volumen'));
       await Promise.all([audio.play(), fin]);
     } finally { audio.onended = audio.onerror = null; URL.revokeObjectURL(url); }
   }
-  async function di(md) {
+  /** `probar` suena siempre, y si falla devuelve el motivo en vez de avisar en la plática. */
+  async function di(md, probar = false) {
     callar();
-    const trozos = activa && !document.hidden ? frases(md) : [];
+    if (probar) preparar(true);
+    const trozos = probar || activa() && !document.hidden ? frases(md) : [];
     if (!trozos.length) return;
     const mio = turno = new AbortController(), reloj = setTimeout(() => mio.abort(new Error('La voz de JARVIS no respondió.')), ESPERA);
     marcar();
     try {
-      let sigue = pedir(trozos[0], mio.signal);
+      let sigue = pedir(trozos[0], mio.signal, probar);
       for (let i = 0; i < trozos.length; i++) {
         const sonido = await sigue;
         clearTimeout(reloj);
-        sigue = trozos[i + 1] && pedir(trozos[i + 1], mio.signal);             // la que sigue se prepara mientras suena esta
+        if (!sonido) break;
+        sigue = trozos[i + 1] && pedir(trozos[i + 1], mio.signal, probar);             // la que sigue se prepara mientras suena esta
         sigue?.catch(() => {});
         await tocar(sonido, mio.signal);
       }
     } catch (e) {
-      if (turno === mio) avisar(e.name === 'NotAllowedError' ? 'El navegador no dejó sonar la voz.' : e instanceof TypeError ? 'JARVIS no pudo hablar: se cortó la conexión.' : e.message);
+      if (turno !== mio) return;
+      const motivo = e.name === 'NotAllowedError' ? 'El navegador no dejó sonar la voz.' : e instanceof TypeError ? 'JARVIS no pudo hablar: se cortó la conexión.' : e.message;
+      if (probar) return motivo;
+      avisar(motivo);
     } finally { clearTimeout(reloj); if (turno === mio) { turno = null; marcar(); } }
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) callar(); });
+  addEventListener('ajuste-voz', marcar);
   marcar();
   return { boton, di, callar, preparar, hablando: () => !!turno };
 }

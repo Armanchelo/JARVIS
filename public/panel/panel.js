@@ -1,6 +1,6 @@
 // Panel de pared: una rueda de herramientas con datos de JARVIS. Plan: docs/plan-panel.md
 
-import { CLIMA, api, cuandoTexto, duracion, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from '../assets/common.js';
+import { CLIMA, api, cuandoTexto, duracion, enRed, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from '../assets/common.js';
 import { crearPlatica } from './chat.js';
 import { MAX, MIN, faseLuna, hacia, revisarAjustes, sectorEn, siguiente, vuelta } from './logic.js';
 
@@ -143,14 +143,15 @@ const SECTORES = [
       return [caidos ? 'Falla' : lleno ? 'Lleno' : 'Bien', `encendido hace ${duracion(s.encendido_seg)}`];
     },
     panel() {
-      const { memoria: m, disco: d, cpu, bateria: b, servicios } = dato('sistema'), usada = m.total - m.disponible;
+      const { memoria: m, disco: d, cpu, bateria: b, servicios, tailscale: red } = dato('sistema'), usada = m.total - m.disponible;
       return [
         ...Object.entries(servicios).filter(([, vivo]) => !vivo).map(([n]) => fila(n, 'Detenido', 'vencido')),
         medidor('Procesador', `${Math.round(usoCpu(cpu) * 100)} %`, usoCpu(cpu)),
         medidor('Memoria', `${gb(usada)} de ${gb(m.total)} GB`, usada / m.total),
         medidor('Disco', `${Math.round(gb(d.usado))} de ${Math.round(gb(d.total))} GB`, d.usado / d.total),
         cpu.temp_c != null && fila('Temperatura', `${Math.round(cpu.temp_c)} °C`),
-        b && fila('Batería', `${b.porcentaje} %${b.conectada ? '' : ', sin cargador'}`, b.conectada ? '' : 'vencido')];
+        b && fila('Batería', `${b.porcentaje} %${b.conectada ? '' : ', sin cargador'}`, b.conectada ? '' : 'vencido'),
+        red && fila('Equipos en Tailscale', `${red.filter(e => e.en_linea).length} de ${red.length}`), ...(red ?? []).map(e => h('div', { class: 'renglon' }, h('span', {}, e.nombre, h('small', {}, enRed(e)))))];
     } },
   { id: 'sismos', nombre: 'Sismos', fuentes: ['info'], icono: '<path d="M2 12h4l2-6 4 13 3-10 2 3h5"/>',
     centro() { const s = dato('info').sismos; return !s ? ['--', 'sin reporte'] : s.length ? [Math.max(...s.map(q => q.magnitud)).toFixed(1), 'el más fuerte en 3 días'] : ['0', 'sismos en 3 días']; },

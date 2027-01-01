@@ -62,7 +62,7 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | Ruta | Uso |
 |---|---|
 | `/api/pendientes`, `/api/notas`, `/api/recordatorios`, `/api/libros` | CRUD (GET, POST y PATCH/PUT/DELETE por id). |
-| `/api/sistema` | Estado del equipo donde corre la API (`equipo` es su nombre), leído de `/proc` y `/sys` (hwmon `k10temp`/`nvme`, `BAT0`, `ideapad_acpi`, `iw`). En Windows lo lee `api/windows_status.py`, sin temperaturas ni salud de la batería (`null`), y `cpu.uso` en vez de la carga. |
+| `/api/sistema` | En `tailscale`, los equipos de la red: en línea, última vez vistos y si su llave venció (`null`: Tailscale no responde). Lo demás es el estado del equipo donde corre la API (`equipo` es su nombre), leído de `/proc` y `/sys` (hwmon `k10temp`/`nvme`, `BAT0`, `ideapad_acpi`, `iw`). En Windows lo lee `api/windows_status.py`, sin temperaturas ni salud de la batería (`null`), y `cpu.uso` en vez de la carga. |
 | `/api/info` | Clima (Open-Meteo, con amanecer y atardecer), dólar (Frankfurter) y sismos de México (USGS), con caché de 10–60 min. Ninguno necesita clave. |
 | `/api/campo/proyectos`, `/api/campo/proyectos/{id}/notas`, `/api/campo/notas/{id}` | Notas de campo de SHParro. Los ids los genera el navegador, así una nota hecha sin señal conserva su id al subirse. PUT crea o actualiza. Una nota solo se guarda si sus fotos ya se subieron (si no, 409). |
 | `/api/campo/imagenes/{id}` | PUT con la foto como cuerpo crudo (`Content-Type: image/...`, máx. 25 MB); GET la devuelve. Borrar una nota o proyecto borra sus fotos. |
@@ -83,7 +83,8 @@ Endpoints principales (`api/app.py`, documentación en `/api/docs`):
 | `/api/platica/permisos`, `/api/platica/permisos/{id}` | GET: lo que la plática puede hacer con cada tema. PUT `{nivel}` (0 nada, 1 leer, 2 leer y cambiar); 422 si el tema no lo admite. Sin Internet, `/api/platica` con `buscar` da 403. Sin permiso de guardar en Memoria tampoco hay resúmenes. |
 | `/api/archivos`, `/api/archivos/{nombre}`, `/api/archivos/{ruta}/texto` | Archivos que lee la plática, en `~/Documentos/JARVIS/Originales/` (`FILES_DIR`). GET lista; PUT guarda un adjunto (cuerpo crudo, máx. 25 MB) y nunca reemplaza: agrega «(2)»; GET `texto?desde=` da el contenido por partes y dice cuál sigue. No hay ruta para cambiar ni borrar. |
 | `/api/voz` | POST con un WAV mono de 16 kHz (máx. 15 s): lo convierte en texto con Whisper, en `127.0.0.1:8178` (`WHISPER_URL`). El audio no se guarda. Rechaza el silencio, porque Whisper inventa frases. Prueba: `python tests/test_voice.py`. |
-| `/api/hablar` | POST `{texto}` (máx. 500 letras): lo lee con la voz de JARVIS y devuelve un WAV. Lo hace `api/speak.py`, en `127.0.0.1:8179` (`SPEECH_URL`). Antes, `_como_se_dice` escribe pesos, decimales y a. m. como se dicen en México. No se guarda nada. |
+| `/api/hablar` | POST `{texto}` (máx. 500 letras): lo lee con la voz de JARVIS y devuelve un WAV. Lo hace `api/speak.py`, en `127.0.0.1:8179` (`SPEECH_URL`). Antes, `_como_se_dice` escribe pesos, decimales y a. m. como se dicen en México. No se guarda nada. En horas de silencio contesta 204, salvo con `probar: true`. |
+| `/api/platica/voz` | GET y PUT `{desde, hasta}` (`HH:MM`; `null` las quita): horas de silencio, iguales para todos los equipos. Usan el reloj del servidor. |
 | `/api/luz` | GET/PUT `{encendida}`. Hoy solo guarda el estado; más adelante un ESP32 controlará la luz real. |
 
 Las rutas no tienen autenticación: la protección es que solo se llega por Tailscale. Además, los cambios (POST, PUT, PATCH, DELETE) que pide otra página web se rechazan con 403 (`solo_desde_jarvis`, por `Sec-Fetch-Site`).
@@ -100,7 +101,7 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 |---|---|
 | `DEVELOPMENT.md` | Cómo preparar otra computadora para programar y cómo actualizar el servidor con `git pull`. |
 | `public/` | Raíz web. Lo que se pone aquí se sirve tal cual. |
-| `public/index.html`, `public/home/` | La portada: `home.js` (secciones, círculos, plática), `cloud.js` (objetos y fondo), `house.js` (maqueta), `gauges.js`, `editor.js`, `jarvis.js` (personalidad, perfil, permisos, memoria y uso), `mexico.js` (contorno de Natural Earth, dominio público). |
+| `public/index.html`, `public/home/` | La portada: `home.js` (secciones, círculos, plática), `cloud.js` (objetos y fondo), `house.js` (maqueta), `gauges.js`, `editor.js`, `jarvis.js` (personalidad, perfil, permisos, memoria, voz y uso), `mexico.js` (contorno de Natural Earth, dominio público). |
 | `public/assets/common.js` | Lo que comparten la portada y el panel: `h`, `api`, y los textos de fecha, clima, sismos y memoria. |
 | `public/assets/chat.js` | La plática que comparten la portada y el panel: preguntar, resumir, fuentes, ubicación y botones de acciones. |
 | `android/` | App de la tablet de pared: abre `/panel/` como pantalla de inicio. Se compila con `build.py` (sin Gradle; su encabezado dice cómo). `boot/` es la animación de inicio. La llave de firma va fuera de git. |
@@ -133,11 +134,11 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 
 **Agregar una clave de API:** ponerla en `api/.env` como `NOMBRE=valor`, leerla con `os.environ["NOMBRE"]`, y `systemctl --user restart jarvis-api`.
 
-**Voz:** el botón de micrófono es `crearVoz()` (`assets/voice.js`), hoy solo en el panel. Lo dictado se envía solo con `voz: true`, y `POR_VOZ` (`chat.py`) le pide al modelo que pregunte si no tiene coherencia. El servicio `jarvis-voice` usa `~/.local/share/jarvis-voice/`, que no está en git:
+**Voz:** el botón de micrófono es `crearVoz()` (`assets/voice.js`), en la portada y el panel. Con texto escrito, su lugar lo toma Enviar. Lo dictado se envía solo con `voz: true`, y `POR_VOZ` (`chat.py`) le pide al modelo que pregunte si no tiene coherencia. El servicio `jarvis-voice` usa `~/.local/share/jarvis-voice/`, que no está en git:
 - `whisper-server`: whisper.cpp 1.9.6 compilado en un contenedor, porque el paquete de Fedora arrastra 1 GB para tarjetas gráficas. Con el código en `./src`: `podman run --rm --security-opt label=disable -v ./src:/src -w /src registry.fedoraproject.org/fedora:45 bash -c "dnf -qy install gcc-c++ cmake make git-core; cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF; cmake --build build -j4 --target whisper-server"`.
 - `ggml-small-q8_0.bin`: de `huggingface.co/ggerganov/whisper.cpp`. Medido el 30 dic 2026: 3 s por frase y 460 MB. `base` tarda la mitad, pero falló 2 de 6 frases.
 
-**Hablar:** la bocina es `crearHabla()` (`assets/speech.js`), en la portada y el panel. Empieza apagada y cada equipo recuerda la suya (`localStorage`). Lee unas 300 letras y calla al tocar el micrófono, porque la tablet no cancela el eco. El servicio `jarvis-speech` usa `~/.local/share/jarvis-speech/`, que no está en git; en la PC es la misma carpeta y `start.bat` lo arranca:
+**Hablar:** la bocina es `crearHabla()` (`assets/speech.js`), en la portada y el panel. Empieza apagada. JARVIS › Voz la enciende y cambia velocidad y volumen; cada equipo recuerda lo suyo (`localStorage`). Lee unas 300 letras y calla al tocar el micrófono, porque la tablet no cancela el eco. El servicio `jarvis-speech` usa `~/.local/share/jarvis-speech/`, que no está en git; en la PC es la misma carpeta y `start.bat` lo arranca:
 - `voice.mtv` y `voice.txt`: la voz y lo que dice su grabación. Es una voz inventada con IA; se sacó de los segundos 28 a 35.4 de `New Voice.wav` con `tts.add_voice(..., save_as=...)`.
 - `model/`: `config.json`, `neutts-backbone-q8_0.gguf`, `neutts-decoder-q8_0.gguf` y `LICENSE`, de `huggingface.co/neuphonic/neutts-mini-1`. Pide aceptar la licencia con una cuenta, así que se copian desde la PC.
 - `.venv/`: `python3 -m venv .venv && .venv/bin/pip install neutts==2.1.0`.

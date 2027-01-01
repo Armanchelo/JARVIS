@@ -171,7 +171,7 @@ En el servidor hay cuatro servicios:
 
 - `jarvis-web`: Caddy. Si falla, no abre nada.
 - `jarvis-api`: Python. Si falla, las páginas abren sin datos.
-- `jarvis-voice`: Whisper, convierte en texto lo que se dicta en la tablet, sin que el audio salga de casa. Si falla, solo se pierde el micrófono.
+- `jarvis-voice`: Whisper, convierte en texto lo que se dicta, sin que el audio salga de casa. Si falla, solo se pierde el micrófono.
 - `jarvis-speech`: NeuTTS, lee las respuestas con la voz de JARVIS, también sin salir de casa. Si falla, solo se pierde la voz.
 
 El servidor tiene 4 GB de memoria, así que se evita todo lo pesado: por eso SQLite y páginas sin frameworks.

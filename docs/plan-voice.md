@@ -1,6 +1,6 @@
 # Plan: que JARVIS conteste hablando
 
-**Estado:** la fase 2 se hizo primero, el 31 dic 2026, con NeuTTS Mini 1 y una voz inventada con IA que eligió el dueño. Falta instalarla en `jarvis`. Cómo quedó: `CLAUDE.md`, «Hablar». De la fase 1 solo se hizo lo que esa voz necesita (bocina por equipo, texto limpio, 300 letras); la voz del navegador, la velocidad y las horas de silencio no. Lo que sigue es el plan original.
+**Estado:** la fase 2 se hizo primero, el 31 dic 2026, con NeuTTS Mini 1 y una voz inventada con IA que eligió el dueño. Cómo quedó: `CLAUDE.md`, «Hablar». De la fase 1 se hicieron la bocina, el texto limpio, las 300 letras y JARVIS › Voz (velocidad, volumen y horas de silencio, que empiezan apagadas). La voz del navegador y el tono se descartaron. Lo que sigue es el plan original.
 
 JARVIS lee en voz alta sus respuestas. Empieza con la voz que ya trae cada navegador (`speechSynthesis`): no se instala nada, no hay cuenta ni clave y no usa memoria de `jarvis`.
 

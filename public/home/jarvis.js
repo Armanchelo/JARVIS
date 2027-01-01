@@ -1,6 +1,7 @@
 // La sección JARVIS: su personalidad, lo que sabe de usted, lo que tiene permitido, lo que recuerda entre pláticas y lo que se ha gastado.
 import { api, h } from '../assets/common.js';
 import { markdown } from '../assets/markdown.js';
+import { ajusteVoz, cambiarAjusteVoz } from '../assets/speech.js';
 import { editar } from './editor.js';
 
 const CATEGORIAS = { preferencia: 'Preferencia', proyecto: 'Proyecto', decision: 'Decisión', rutina: 'Rutina', persona_lugar: 'Persona o lugar', temporal: 'Temporal', general: 'General' };
@@ -22,7 +23,7 @@ function crearEnvio(alCambiar) {
 
 /** Se arma una vez y luego solo se actualiza: así quien usa el teclado no pierde su lugar. */
 export function crearPersonalidad(alCambiar) {
-  const nodo = h('div'), { falla, mandar, ocupado } = crearEnvio(alCambiar);
+  const nodo = h('div', { class: 'perillas' }), { falla, mandar, ocupado } = crearEnvio(alCambiar);
   let grupos = null, modos;
   function armar(yo) {
     modos = yo.modos.map(m => opcion('modo', m.id, m.nombre, () => mandar(`/platica/modo/${m.id}`)));
@@ -57,6 +58,27 @@ export function crearPermisos(alCambiar) {
     if (ocupado()) return;
     if (!grupos) armar(lista);
     lista.forEach((t, k) => grupos[k].forEach((o, n) => { o.i.checked = n === t.nivel; }));
+  } };
+}
+
+// ---------------------------------------------------------------- Voz
+const hora = new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit' }), a_las = t => hora.format(new Date(`2026-01-01T${t}`));
+const textoSilencio = s => s ? `De ${a_las(s.desde)} a ${a_las(s.hasta)}` : 'Sin horas de silencio';
+export const resumenVoz = v => `${ajusteVoz('hablar') === 'si' ? 'Encendida' : 'Apagada'} en este equipo${v.silencio ? `. Silencio: ${textoSilencio(v.silencio).toLowerCase()}` : ''}`;
+const cambiarSilencio = (s, alCambiar) => editar({ titulo: 'Horas de silencio', campos: [{ id: 'desde', nombre: 'Desde', tipo: 'time' }, { id: 'hasta', nombre: 'Hasta (vacías las dos: sin silencio)', tipo: 'time' }], valores: s ?? { desde: '22:00', hasta: '07:00' },
+  async guardar(v) { if (!v.desde !== !v.hasta) throw Error('Ponga las dos horas, o ninguna.'); await api('PUT', '/platica/voz', v.desde ? v : null); alCambiar(); } });
+/** decir(texto, true) habla aunque la voz esté apagada o en horas de silencio. */
+export function crearHojaVoz(alCambiar, decir) {
+  const conVolumen = (() => { const a = new Audio(); a.volume = .5; return a.volume === .5; })();   // en el iPhone solo mandan sus botones
+  const grupos = [['hablar', 'Leer las respuestas en este equipo', [['no', 'No'], ['si', 'Sí']]], ['voz-velocidad', 'Velocidad', [['0.9', 'Lenta'], ['1', 'Normal'], ['1.15', 'Rápida']]],
+    ...(conVolumen ? [['voz-volumen', 'Volumen', [['0.35', 'Bajo'], ['0.65', 'Medio'], ['1', 'Alto']]]] : [])].map(([clave, nombre, opciones]) => ({ clave, nombre, opciones: opciones.map(([v, t]) => opcion(clave, v, t, () => { cambiarAjusteVoz(clave, v); alCambiar(); })) }));
+  const silencio = h('div'), falla = h('p', { class: 'falla', role: 'status' });
+  const nodo = h('div', {}, vacio('Lee las primeras frases de cada respuesta; el resto queda en pantalla. La voz se hace en casa y no sale a internet.'),
+    grupos.map(g => h('fieldset', { class: 'niveles' }, h('legend', {}, g.nombre), h('div', {}, g.opciones.map(o => o.nodo)))),
+    h('button', { type: 'button', class: 'portal', async onclick() { falla.textContent = ''; falla.textContent = await decir('Buenas noches, señor. Así me oirá en este equipo.', true) ?? ''; } }, 'Probar la voz'), falla, silencio);
+  return { nodo, pon(v) {
+    for (const g of grupos) for (const o of g.opciones) o.i.checked = o.i.value === ajusteVoz(g.clave);
+    silencio.replaceChildren(fila('Horas de silencio', `${textoSilencio(v.silencio)}, en todos los equipos`, () => cambiarSilencio(v.silencio, alCambiar)));
   } };
 }
 

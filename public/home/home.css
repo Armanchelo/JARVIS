@@ -82,6 +82,7 @@ body:not(.movil).en-casa #contenido { display: flex; justify-content: center; ga
 .niveles > div { display: flex; border: 1px solid var(--grado); border-radius: 22px; } .niveles label { flex: 1; position: relative; cursor: pointer; }
 .niveles input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; } .niveles label span { display: grid; place-items: center; min-height: 42px; padding: 4px 8px; border-radius: 21px; text-align: center; line-height: 1.15; font-size: 16px; color: var(--medio); transition: background .18s, color .18s; }
 .niveles label:hover span { color: var(--texto); } .niveles :checked + span, .niveles label:hover :checked + span { background: var(--cian); color: #021523; font-weight: 650; } .niveles :focus-visible + span { outline: 2px solid var(--ambar); outline-offset: 2px; }
+body:not(.movil) .perillas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; align-items: start; } .perillas > p { grid-column: 1 / -1; } body:not(.movil) .perillas label span { padding: 4px 2px; } .perillas > .falla:empty { display: none; }
 .ejemplo { margin-top: 6px; font-size: 16px; color: var(--medio); }
 .memoria input { width: 100%; height: 50px; padding: 0 18px; border: 1px solid var(--grado); border-radius: 25px; background: none; color: var(--texto); font: inherit; } .memoria input:focus { outline: 0; border-color: var(--cian); } .memoria h2 { margin-top: 24px; }
 .sobre-mi summary { cursor: pointer; padding: 18px 0; color: var(--medio); } .sobre-mi .portal { padding: 0; } .portal[hidden] { display: none; }
@@ -99,6 +100,7 @@ body:not(.movil).en-casa #contenido { display: flex; justify-content: center; ga
 .punta { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--cian); box-shadow: 0 0 0 3px var(--fondo); }
 .historia footer { display: flex; justify-content: space-between; margin-top: 8px; color: var(--medio); font-size: 15px; }
 .estados { display: flex; flex-wrap: wrap; gap: 8px 40px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--linea); } .estados span { display: block; color: var(--medio); font-size: 15px; } .estados b { font-weight: 550; } .estados .mal b { color: var(--ambar); }
+.red h2 { margin-top: 20px; font-size: 18px; } .red .estados { margin-top: 6px; }
 .vacio { color: var(--medio); padding: 14px 0; }
 
 /* Barra y plática */
@@ -108,6 +110,7 @@ body:not(.movil).en-casa #contenido { display: flex; justify-content: center; ga
 #platicar textarea { flex: 1; min-width: 0; height: 54px; max-height: 180px; padding: 14px 8px; border: 0; background: none; color: var(--texto); font: inherit; resize: none; outline: 0; scrollbar-width: none; }
 textarea::placeholder, input::placeholder { color: var(--medio); opacity: 1; }
 #platicar button { flex: none; width: 44px; height: 44px; margin-bottom: 6px; display: grid; place-items: center; border-radius: 50%; color: var(--cian); transition: background .2s; }
+#platicar button[hidden] { display: none; }
 #platicar button:hover { background: #16293a; } #platicar button:disabled { opacity: .4; } #platicar svg { width: 24px; height: 24px; display: block; }
 #platicar .globo { color: var(--medio); } #platicar .globo[aria-pressed=true] { background: var(--cian); color: #021523; }
 #platicar form { flex-wrap: wrap; } #platicar .clip { color: var(--medio); } #platicar .soltar { border-radius: 28px; outline: 2px dashed var(--cian); outline-offset: -4px; }

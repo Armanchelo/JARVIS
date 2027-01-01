@@ -1,5 +1,5 @@
 // Tablero del servidor: tres carátulas y la historia de los últimos minutos. Los nodos no se rehacen; solo cambian sus valores.
-import { duracion, gb, h, usoCpu } from '../assets/common.js';
+import { duracion, enRed, gb, h, usoCpu } from '../assets/common.js';
 
 const NS = 'http://www.w3.org/2000/svg', VENTANA = 180e3, MINIMA = 40e3, RAD = Math.PI / 180, ALTO = .8;
 const s = (tag, a = {}, ...hijos) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); e.append(...hijos); return e; };
@@ -36,10 +36,10 @@ function historia(nombre) {
     } };
 }
 export function crearTablero() {
-  const [cpu, mem, disco] = ['Procesador', 'Memoria', 'Disco'].map(caratula), hCpu = historia('Procesador'), hMem = historia('Memoria'), estado = h('div', { class: 'estados' });
+  const [cpu, mem, disco] = ['Procesador', 'Memoria', 'Disco'].map(caratula), hCpu = historia('Procesador'), hMem = historia('Memoria'), estado = h('div', { class: 'estados' }), red = h('section', { class: 'red' });
   const dato = (nombre, valor, mal) => h('div', { class: mal ? 'mal' : '' }, h('span', {}, nombre), h('b', {}, valor));
   let visto;
-  return { nodo: h('div', { class: 'tablero' }, h('div', { class: 'caratulas' }, cpu.nodo, mem.nodo, disco.nodo), h('div', { class: 'historias' }, hCpu.nodo, hMem.nodo), estado),
+  return { nodo: h('div', { class: 'tablero' }, h('div', { class: 'caratulas' }, cpu.nodo, mem.nodo, disco.nodo), h('div', { class: 'historias' }, hCpu.nodo, hMem.nodo), estado, red),
     pon(d) {
       if (d === visto) return; visto = d;
       const { memoria: m, disco: k, bateria: b, wifi: w } = d, usada = m.total - m.disponible, t = Date.now();
@@ -48,5 +48,6 @@ export function crearTablero() {
       estado.replaceChildren(...Object.entries(d.servicios).map(([n, vivo]) => dato(n, vivo ? 'Activo' : 'Detenido', !vivo)), ...(m.swap_total ? [dato('Swap', `${gb(m.swap_usada)} de ${gb(m.swap_total)} GB`, m.swap_usada / m.swap_total >= .8)] : []), ...(m.zram_datos ? [dato('Zram', `${gb(m.zram_datos)} GB en ${gb(m.zram_comprimido)} GB`)] : []), ...(k.temp_c != null ? [dato('Disco', `${Math.round(k.temp_c)} °C`)] : []),
         ...(b ? [dato('Batería', `${b.porcentaje} %${b.conectada ? '' : ', sin cargador'}${b.salud != null ? `, salud ${b.salud} %` : ''}`, !b.conectada)] : []), ...(b?.conservacion != null ? [dato('Conservación', b.conservacion ? 'Activo' : 'Apagado')] : []),
         ...(w ? [dato('Wi-Fi', [w.red, w.banda, w.senal_pct != null ? `${w.senal_pct} %` : w.senal_dbm != null && `${w.senal_dbm} dBm`].filter(Boolean).join(', ') || 'Conectado')] : []), dato('Encendido', duracion(d.encendido_seg)));
+      red.replaceChildren(...(d.tailscale ? [h('h2', {}, `Equipos en Tailscale: ${d.tailscale.filter(e => e.en_linea).length} de ${d.tailscale.length} en línea`), h('div', { class: 'estados' }, d.tailscale.map(e => dato(e.nombre + (e.este ? ' (este)' : ''), enRed(e))))] : []));
     } };
 }

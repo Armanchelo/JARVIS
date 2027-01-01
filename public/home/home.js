@@ -6,7 +6,7 @@ import { crearPlatica } from '../panel/chat.js';
 import { editar } from './editor.js';
 import { crearTablero } from './gauges.js';
 import { areaEn, AREAS, crearMaqueta, enArea, enCuarto, formaCasa, rotulos } from './house.js';
-import { crearMemoria, crearPermisos, crearPersonalidad, crearSobreMi, hojaUso, resumenPerfil, resumenPermisos, resumenUso } from './jarvis.js';
+import { crearHojaVoz, crearMemoria, crearPermisos, crearPersonalidad, crearSobreMi, hojaUso, resumenPerfil, resumenPermisos, resumenUso, resumenVoz } from './jarvis.js';
 
 const $ = s => document.querySelector(s), svg = t => `<svg viewBox="0 0 24 24" aria-hidden="true">${t}</svg>`;
 const datos = {};
@@ -54,7 +54,7 @@ async function cambiarLuz() { try { datos.luz = await api('PUT', '/luz', { encen
 const aparato = a => a.luz ? h('button', { class: 'fila', role: 'switch', 'aria-checked': String(datos.luz.encendida), onclick: cambiarLuz }, h('span', {}, a.nombre), h('b', {}, datos.luz.encendida ? 'Encendida' : 'Apagada'), h('i', { class: 'interruptor' }))
   : a.abre ? h('button', { class: 'fila', onclick: () => girarA(mayor, SECCIONES.findIndex(s => s.id === a.abre)) }, h('span', {}, a.nombre), h('b', {}, '›')) : fila(a.nombre, null, 'Aún no informa su estado');
 
-const releer = () => pedir(seccion()), personalidad = crearPersonalidad(releer), sobreMi = crearSobreMi(releer), permisos = crearPermisos(releer), memoria = crearMemoria(releer);
+const releer = () => pedir(seccion()), personalidad = crearPersonalidad(releer), sobreMi = crearSobreMi(releer), permisos = crearPermisos(releer), memoria = crearMemoria(releer), hojaVoz = crearHojaVoz(releer, (...x) => platica.decir(...x));
 
 // ---------------------------------------------------------------- Secciones. `sub` abre el segundo círculo; `forma` es el objeto de la nube
 const hechos = n => vivos(n).filter(t => !t.hecho).length, clima = () => datos.info.clima;
@@ -109,11 +109,12 @@ const SECCIONES = [
   { id: 'casa', nombre: 'Casa', usa: ['luz'], icono: '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>', sub: () => [
     { id: 'toda', nombre: 'Toda', titulo: 'Casa', forma: () => formaCasa('toda', datos.luz.encendida), vistaDe: 'casa', resumen: () => `${datos.luz.encendida ? 'Una luz encendida' : 'Todo apagado'}. Elija un área para ver qué hay en ella.`, hoja: () => [] },
     ...AREAS.map(a => ({ id: a.id, nombre: a.nombre, forma: () => formaCasa(a.id, datos.luz.encendida), vistaDe: 'casa', resumen: () => { const n = enArea(a.id).length; return n ? plural(n, 'aparato', 'aparatos') : 'Aún no hay aparatos en esta área'; }, hoja: () => enArea(a.id).map(aparato) }))] },
-  { id: 'jarvis', nombre: 'JARVIS', usa: ['platica/personalidad', 'perfil', 'platica/permisos', 'recuerdos', 'platica/resumenes', 'platica/uso'], icono: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500"/><path d="M12 3v5.500M4.200 16.500l4.800-2.750M19.800 16.500l-4.800-2.750"/>', sub: () => [
-    { id: 'personalidad', nombre: 'Personalidad', forma: 'jarvis', resumen: () => datos['platica/personalidad'].modos.find(m => m.activo)?.nombre ?? 'A su medida', hoja() { personalidad.pon(datos['platica/personalidad']); return [personalidad.nodo]; } },
+  { id: 'jarvis', nombre: 'JARVIS', usa: ['platica/personalidad', 'perfil', 'platica/permisos', 'recuerdos', 'platica/resumenes', 'platica/voz', 'platica/uso'], icono: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500"/><path d="M12 3v5.500M4.200 16.500l4.800-2.750M19.800 16.500l-4.800-2.750"/>', sub: () => [
+    { id: 'personalidad', nombre: 'Personalidad', forma: 'jarvis', ancho: true, resumen: () => datos['platica/personalidad'].modos.find(m => m.activo)?.nombre ?? 'A su medida', hoja() { personalidad.pon(datos['platica/personalidad']); return [personalidad.nodo]; } },
     { id: 'sobre-mi', nombre: 'Sobre mí', forma: 'jarvis', resumen: () => resumenPerfil(datos.perfil), hoja() { sobreMi.pon(datos.perfil); return [sobreMi.nodo]; } },
     { id: 'permisos', nombre: 'Permisos', forma: 'jarvis', resumen: () => resumenPermisos(datos['platica/permisos']), hoja() { permisos.pon(datos['platica/permisos']); return [permisos.nodo]; } },
     { id: 'memoria', nombre: 'Memoria', forma: 'jarvis', resumen: () => `${plural(datos.recuerdos.length, 'recuerdo', 'recuerdos')} y ${plural(datos['platica/resumenes'].length, 'resumen', 'resúmenes')}`, hoja() { memoria.pon({ recuerdos: datos.recuerdos, resumenes: datos['platica/resumenes'] }); return [memoria.nodo]; } },
+    { id: 'voz', nombre: 'Voz', forma: 'jarvis', resumen: () => resumenVoz(datos['platica/voz']), hoja() { hojaVoz.pon(datos['platica/voz']); return [hojaVoz.nodo]; } },
     { id: 'uso', nombre: 'Uso', forma: 'jarvis', resumen: () => resumenUso(datos['platica/uso']), hoja: () => hojaUso(datos['platica/uso'], releer) }] },
 ];
 const N = SECCIONES.length, SERVIDOR = SECCIONES.find(s => s.id === 'servidor');
@@ -212,7 +213,7 @@ const metaVista = () => {
   }
   if (movil) return { ...v, x: W * .8, y: H * (modo === 'ancho' ? .135 : .15), escala: modo === 'ancho' ? 54 : 74, alfa: .55 };
   if (modo === 'ancho' && W < 1600) return { ...v, x: W * .87, y: H * .19, escala: Math.min(H * .115, W * .07), alfa: .85 };
-  return { ...v, ...(modo === 'casa' ? { x: eje(), y: H * (dentro ? .48 : .5), escala: Math.min(H * .27, W * .148) * (dentro ? .9 : 1), alfa: .5 } : modo === 'ancho' ? { x: W * .865, y: H * .29, escala: Math.min(H * .17, W * .092), alfa: .85 } : { x: W * .865, y: H * .48, escala: Math.min(H * .24, W * (modo === 'grande' ? .105 : .092)), alfa: modo === 'grande' ? 1 : .85 }) };
+  return { ...v, ...(modo === 'casa' ? { x: eje(), y: H * (dentro ? .48 : .5), escala: Math.min(H * .27, W * .148) * (dentro ? .9 : 1), alfa: .5 } : modo === 'ancho' ? { x: W * .875, y: H * .175, escala: Math.min(H * .125, W * .07), alfa: .85 } : { x: W * .865, y: H * .48, escala: Math.min(H * .24, W * (modo === 'grande' ? .105 : .092)), alfa: modo === 'grande' ? 1 : .85 }) };
 };
 const vista = { x: 0, y: 0, escala: 1, alfa: 0, inc: .3, gira: 0, vaiven: .55, meta: null, giro: 0, patada: 0, mx: 0, my: 0 };
 
@@ -364,8 +365,8 @@ $('#nube').addEventListener('webglcontextlost', () => { nube = null; });
 let platicando = false, propia = false;
 const platica = crearPlatica({
   pinta() { if (platicando) { document.body.classList.toggle('con-mensajes', platica.hay()); pintar(); } ajustarRenglones(); },
-  cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true, adjuntos: true,
-  textos: { escribe: 'Pregúntele a JARVIS', archivo: '¿Qué quiere saber?', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en JARVIS › Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
+  cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true, adjuntos: true, voz: true,
+  textos: { escribe: 'Pregúntele a JARVIS', archivo: '¿Qué quiere saber?', vaciaVoz: 'Escriba, o toque el micrófono, hable y tóquelo otra vez para enviar. Al cerrar solo queda un resumen breve, que puede borrar en JARVIS › Memoria.', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en JARVIS › Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
 });
 function ajustarRenglones() { platica.inp.style.height = 'auto'; platica.inp.style.height = `${Math.min(platica.inp.scrollHeight, 180)}px`; }
 /** `gira`: se sale porque se giró el círculo, y entonces él escribe la dirección. */
@@ -385,6 +386,7 @@ $('#hablar').onclick = () => { abrirPlatica(); platica.inp.focus(); };          
 platica.inp.addEventListener('click', abrirPlatica); platica.inp.addEventListener('input', () => { abrirPlatica(); ajustarRenglones(); });
 for (const e of ['drop', 'change']) platica.nodos[3].addEventListener(e, x => { if (x.target.type === 'file' || e === 'drop') abrirPlatica(); }, true);   // al adjuntar también se abre
 platica.nodos[3].addEventListener('submit', abrirPlatica, true);
+platica.nodos[3].addEventListener('click', e => e.target.closest('.micro') && abrirPlatica(), true);   // si algo falla al grabar, el aviso sale en la plática
 const vv = window.visualViewport, teclado = () => document.documentElement.style.setProperty('--teclado', `${vv.scale > 1.01 ? 0 : Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
 vv?.addEventListener('resize', teclado); vv?.addEventListener('scroll', teclado);
 new ResizeObserver(() => document.documentElement.style.setProperty('--crece', `${Math.max(0, $('#platicar').offsetHeight - 58)}px`)).observe($('#platicar'));   // la plática sube si la barra crece
