@@ -47,6 +47,13 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile` y `syst
 - **Agregar, cambiar y borrar** pasa siempre por `editar()` (`editor.js`); los campos de cada cosa están en `EDITA`.
 - **Casa:** áreas, muebles y aparatos son listas al inicio de `house.js`. El plano es de ejemplo hasta tener el real.
 - **Plática:** es la del panel (`panel/chat.js`) con otros textos. Vive en la página; al cerrarla con «Nueva plática» o salir queda el resumen.
+- **Decidido con el dueño sobre la plática:**
+  - Solo responde: nunca escribe ni habla primero. Habla de usted, con el tono del JARVIS de las películas.
+  - Solo afirma del dueño lo que está en el perfil o en los recuerdos, y todo lo que recuerda se puede ver, editar y borrar.
+  - Guarda solo lo claro y ofrece deshacer; pregunta si es sensible, de terceros, ambiguo o si va a borrar; no guarda desahogos. «Recuerda que…» manda sobre la regla.
+  - Las pláticas no se guardan completas, solo su resumen.
+  - El inicio de sesión del RPP queda fuera del chat. MCP se adopta cuando haya un segundo cliente.
+  - La tablet tiene los mismos permisos que los demás equipos.
 - **Archivos en la plática:** el clip es `crearAdjunto()` (`assets/chat.js`), en la portada; en el panel no, porque la app de la tablet no abre el selector. **Candado:** al leer un archivo, el servidor anota la plática en `platicas_con_archivos` y desde entonces solo permite las herramientas de `CON_ARCHIVO_LEIDO` (`tools.py`): las de consulta y `crear_copia`, los enlaces a otros sitios se ven como texto y el resumen no recibe lo contestado. Una herramienta nueva que cambie datos queda bloqueada sola; una de consulta hay que agregarla a esa lista. **Copias:** los cambios van en otro archivo, con descarga en la portada; la tablet solo lo avisa.
 - **Permisos de la plática** (JARVIS › Permisos): cada tema de `TEMAS` (`app.py`) queda en nada, solo leer o leer y cambiar. Los aplica `tools.py` al ofrecer las herramientas y otra vez al ejecutarlas; las páginas no tienen límite. Una herramienta, consulta o tipo nuevo debe llevar su tema en `NECESITA`, `TEMA_CONSULTA` o `TEMA_TIPO` (o ir en `SIN_TEMA`); la prueba avisa si falta.
 - **Gráficas** (`gauges.js`): una sola serie por gráfica, siempre cian `#4dbdff` sobre `#050a10`. Dos medidas van en dos gráficas, porque ningún par de colores pasó la prueba de daltonismo. Ámbar `#ffbe5c` se reserva para 80 % o más, vencido, detenido y luz encendida.
@@ -123,7 +130,6 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `api/.env` | Claves y secretos, p. ej. `MODEL_API_KEY` (cada equipo tiene el suyo; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
 | `data/jarvis.db` | Datos personales (SQLite). En `.gitignore`. |
 | `data/profile.md` | Perfil que escribe el dueño, a mano o en la portada (JARVIS › Sobre mí); el modelo solo lo lee. La API crea la plantilla si falta. |
-| `docs/plan-chat.md` | Plan por fases de la capa conversacional y decisiones acordadas. |
 | `data/gnss_elements.json` | Última copia de las órbitas GNSS. Se puede borrar: se vuelve a descargar. |
 | `Caddyfile` | Configuración de Caddy. |
 | `systemd/*.service` | Unidades de usuario. Están enlazadas desde `~/.config/systemd/user/`. |
@@ -146,7 +152,8 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 - `model/`: `config.json`, `neutts-backbone-q8_0.gguf`, `neutts-decoder-q8_0.gguf` y `LICENSE`, de `huggingface.co/neuphonic/neutts-mini-1`. Pide aceptar la licencia con una cuenta, así que se copian desde la PC.
 - `.venv/`: `python3 -m venv .venv && .venv/bin/pip install neutts==2.1.0`.
 - Instalar en `jarvis`, después de `git pull`: crear la carpeta y su `.venv` allá; copiar `model/`, `voice.mtv` y `voice.txt` desde la PC con `scp -r` (el `.venv` de Windows no sirve); `ln -s ~/Projects/JARVIS/systemd/jarvis-speech.service ~/.config/systemd/user/`; `systemctl --user daemon-reload`; `systemctl --user enable --now jarvis-speech` y `systemctl --user restart jarvis-api`.
-- Medido en `jarvis` el 31 dic 2026, con Whisper encendido: 200 MB y 1 s por cada 6 s de voz. Se descartó Pocket TTS: no se parecía, hablaba mal y era lento.
+- Medido en `jarvis` el 31 dic 2026, con Whisper encendido: 200 MB y 1 s por cada 6 s de voz. Se descartó Pocket TTS: no se parecía, hablaba mal y era lento. Las voces mexicanas de Piper no gustaron.
+- No se usa la voz del actor de doblaje de JARVIS. Una voz clonada necesita el permiso de su dueño.
 
 **Cambiar el Caddyfile:** `systemctl --user reload jarvis-web`.
 
