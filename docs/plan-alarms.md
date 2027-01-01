@@ -8,7 +8,7 @@
 |---|---|---|
 | 1 (hecha) | JARVIS las guarda; se piden en la plática y se ven en Agenda | Media |
 | 2 (falta la tablet) | La app de la tablet las copia y las hace sonar | Grande |
-| 3 | Apagar o posponer desde cualquier equipo, y aviso si la tablet no está lista | Media |
+| 3 (falta la tablet) | Apagar o posponer desde cualquier equipo, y aviso si la tablet no está lista | Media |
 
 ## Reglas propuestas
 
@@ -36,7 +36,7 @@ Hecha el 1 ene 2027. Reglas en `CLAUDE.md`; prueba en `tests/test_alarms.py`. Un
 
 Escrita el 1 ene 2027. Reglas en `android/Reglas.java`, con su prueba en `tests/ReglasTest.java`. En un Android 7.1 emulado, sin gráficos ni sonido: sonó a 1 o 2 segundos de su hora, con la pantalla apagada y sin JARVIS; Atrás no la calla; «Apagar» y «Quitar» sirven; lo cancelado en JARVIS desaparece. Si la tablet enciende hasta 30 minutos tarde, suena; después, queda como perdida. El volumen es el de «Alarma» de Android, con un mínimo de un tercio.
 
-Falta en la tablet: oírla, su batería, y los textos de «todavía no suenan», que se cambian al comprobarla.
+Falta en la tablet: oírla y su batería. La portada y la plática dicen «todavía no suenan» hasta que la tablet copia la lista por primera vez.
 
 - La app pide la lista cada minuto, también en reposo, y al momento si se creó en la propia tablet. La guarda y la programa en el reloj de Android (`AlarmManager.setAlarmClock`), que despierta la pantalla.
 - Una alarma creada en otro equipo puede tardar hasta un minuto en llegar: un temporizador de menos de 2 minutos solo es confiable si se pide en la tablet.
@@ -44,7 +44,9 @@ Falta en la tablet: oírla, su batería, y los textos de «todavía no suenan»,
 - La pantalla de la alarma es de la app, no de la página: funciona aunque JARVIS no conteste.
 - **Se prueba en la tablet:** sin Wi-Fi, con JARVIS apagado, con la pantalla apagada, recién reiniciada, y si el arreglo del altavoz sirve con la app cerrada (?).
 
-## Fase 3: todos los equipos
+## Fase 3: todos los equipos (escrita, falta probarla en la tablet)
+
+Escrita el 1 ene 2027. La tablet reporta lo que tiene sonando y recibe las órdenes en la misma petición (`POST /api/alarmas/tablet`): cada minuto, y cada 10 segundos mientras suena. Se atiende en Hoy, en Agenda › Alarmas o en la plática. Apagar la alarma misma, o marcar hecho el recordatorio, también la calla.
 
 - Apagar o posponer en un equipo vale para todos. Lo que se apague sin red se avisa al volver.
 - La tablet informa cuándo copió la lista por última vez. Si pasan más de 10 minutos con una alarma próxima, la portada y la plática avisan que quizá no suene.

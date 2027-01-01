@@ -62,6 +62,15 @@ final class Reglas {
     for (Aviso a : lista) if (a.visible() && claves.contains(a.clave)) { a.estado = Estado.ESPERA; a.toca = ahora + POSPONER; a.vez = 0; }
   }
 
+  /** Lo que se atendió en otro equipo. Repetir la misma orden no cambia nada; una que llega tarde no se obedece. */
+  static void ordenar(List<Aviso> lista, String clave, String orden, long hasta, long ahora) {
+    for (Aviso a : lista) {
+      if (!a.local || !a.clave.equals(clave) || a.estado == Estado.HECHO) continue;
+      if (orden.equals("apagar")) a.estado = Estado.HECHO;
+      else if (orden.equals("posponer") && hasta > ahora && (a.estado != Estado.ESPERA || a.toca < hasta)) { a.estado = Estado.ESPERA; a.toca = hasta; a.vez = 0; }
+    }
+  }
+
   /** El siguiente momento en que algo empieza o termina de sonar; 0 si no hay. */
   static long proxima(List<Aviso> lista) {
     long p = Long.MAX_VALUE;

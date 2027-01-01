@@ -42,6 +42,18 @@ function alarma(a) {
   return h('div', { class: 'fila tarea' }, h('button', { role: 'switch', 'aria-checked': String(!!a.proxima), onclick: () => cambia('PATCH', `/alarmas/${a.id}`, { activa: !a.proxima }) }, h('span', {}, hora, h('small', {}, [a.texto, cuando].filter(Boolean).join(' · '))), h('i', { class: 'interruptor' })),
     h('button', { class: 'lapiz', 'aria-label': `Cambiar: ${a.texto || hora}`, innerHTML: LAPIZ, onclick: () => EDITA.alarmas(a) }));
 }
+/** Lo que suena o se pospuso en la tablet: se atiende desde aquí y ella obedece en segundos. */
+const sonando = () => (datos['alarmas/tablet']?.avisos ?? []).map(a => {
+  const ya = orden => api('POST', '/alarmas/atender', { orden, claves: [a.clave] }).then(d => { datos['alarmas/tablet'] = d; armarSub(); pintar(); }, () => estado(false)).finally(() => pedir(seccion()));
+  const nombre = a.texto || { alarma: 'Alarma', temporizador: 'Temporizador', recordatorio: 'Recordatorio' }[a.tipo];
+  const como = a.orden === 'posponer' || a.estado === 'ESPERA' ? `Vuelve a sonar a las ${horaDe(a.toca)}` : a.estado === 'SUENA' ? 'Sonando' : 'Nadie la atendió';
+  return h('div', { class: 'fila sonando' }, h('span', {}, nombre, h('small', {}, como)),
+    a.estado === 'SUENA' && !a.orden && h('button', { onclick: () => ya('posponer'), 'aria-label': `Posponer 10 minutos: ${nombre}` }, 'Posponer'), h('button', { onclick: () => ya('apagar'), 'aria-label': `Apagar: ${nombre}` }, a.estado === 'PERDIDO' ? 'Quitar' : 'Apagar'));
+});
+function tabletLista() {
+  const t = datos['alarmas/tablet'];
+  return !t || t.lista === null ? 'Todavía no suenan' : t.lista ? 'Suenan en la tablet' : `Quizá no suenen: la tablet no responde, ${haceTexto(t.visto)}`;
+}
 const lasAlarmas = () => datos.alarmas.filter(a => a.tipo === 'alarma' || a.proxima);
 function tarea(nombre, t) {
   const vence = t.cuando && !t.hecho && new Date(t.cuando) < new Date();
@@ -97,7 +109,9 @@ function hojaHoy() {
   const caben = 6 - Math.min(3, fechas.length);                                // las dos listas suman seis: así cabe sin desplazarse
   const cabeza = (nombre, titulo, href, faltan, agrega) => h('header', {}, h('h2', {}, titulo), faltan > 0 && h('a', { href }, `Ver ${faltan} más`), h('button', { class: 'mas', 'aria-label': agrega, title: agrega, innerHTML: svg('<path d="M12 5v14M5 12h14"/>'), onclick: () => EDITA[nombre]() }));
   const m = sistema?.memoria, d = sistema?.disco, pct = (parte, total) => `${Math.round(100 * parte / total)} %`;
+  const sinTablet = datos['alarmas/tablet']?.en_riesgo;
   return [
+    ...sonando(),
     h('div', { class: 'cifras cuatro' }, c && cifra(grados(c.actual.temperature_2m), CLIMA[c.actual.weather_code] ?? 'Clima'), c && cifra(`${grados(c.max)} / ${grados(c.min)}`, 'Máxima y mínima'), c && cifra(`${c.lluvia_prob ?? 0} %`, 'Lluvia'), cambio && cifra(cambio.usd_mxn.toFixed(2), 'Pesos por dólar')),
     h('div', { class: 'columnas' },
       h('section', {},
@@ -110,24 +124,25 @@ function hojaHoy() {
         h('h2', {}, 'En casa'),
         datos['platica/uso']?.aviso && ir_a('#jarvis/uso', 'Gasto de JARVIS', resumenUso(datos['platica/uso']).replace(' este mes', ''), datos['platica/uso'].aviso, 'vencido'),
         sistema ? ir_a('#servidor', 'Servidor', caidos().length ? 'Con fallas' : 'Bien', caidos().length ? `Detenido: ${caidos().join(', ')}` : `Memoria ${pct(m.total - m.disponible, m.total)}, disco ${pct(d.usado, d.total)}`, caidos().length ? 'vencido' : '') : ir_a('#servidor', 'Servidor', 'Sin dato'),
+        sinTablet && ir_a('#agenda/alarmas', 'Alarmas', 'Quizá no suenen', `La tablet no responde, ${haceTexto(datos['alarmas/tablet'].visto)}`, 'vencido'),
         luz && aparato(enArea('cuarto').find(a => a.luz)),
         leyendo.length > 0 && ir_a('#libros', leyendo[0].titulo, null, leyendo.length > 1 ? `Leyendo, y ${leyendo.length - 1} más` : 'Leyendo'),
         notas?.length > 0 && ir_a('#notas', notas[0].texto.split('\n')[0] || 'Sin texto', null, plural(notas.length, 'nota', 'notas')))),
   ];
 }
 const SECCIONES = [
-  { id: 'hoy', nombre: 'Hoy', usa: ['info', 'pendientes', 'recordatorios'], extra: ['sistema', 'luz', 'notas', 'libros', 'platica/uso'], icono: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>', sub: () => [
+  { id: 'hoy', nombre: 'Hoy', usa: ['info', 'pendientes', 'recordatorios'], extra: ['sistema', 'luz', 'notas', 'libros', 'platica/uso', 'alarmas/tablet'], icono: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>', sub: () => [
     { id: 'resumen', nombre: 'Resumen', titulo: 'Hoy', ancho: true, vistaDe: 'nada', resumen: () => [hechos('recordatorios') && plural(hechos('recordatorios'), 'recordatorio', 'recordatorios'), hechos('pendientes') && plural(hechos('pendientes'), 'pendiente', 'pendientes')].filter(Boolean).join(' y ') || 'Todo al día', hoja: hojaHoy },
     { id: 'cielo', nombre: 'Cielo', forma: 'cielo', resumen: () => clima() ? CLIMA[clima().actual.weather_code] ?? 'Clima' : 'No se pudo consultar el clima',
       hoja() { const c = clima(); return [c && h('div', { class: 'cifras' }, cifra(`${Math.round(c.actual.temperature_2m)}°`, 'Ahora'), cifra(`${Math.round(c.max)}°`, 'Máxima'), cifra(`${Math.round(c.min)}°`, 'Mínima')),
         c && fila('Lluvia', `${c.lluvia_prob ?? 0} %`), c && fila('Sol', `${c.amanecer.slice(11, 16)} a ${c.atardecer.slice(11, 16)}`), fila('Luna', faseLuna(new Date())), h('button', { class: 'fila', onclick: cambiarCiudad }, h('span', {}, 'Ciudad'), h('b', {}, `${c?.lugar ?? ''} ›`))]; } },
     { id: 'sismos', nombre: 'Sismos', forma: () => formaSismos(datos.info.sismos ?? []), vistaDe: 'mapa', resumen: () => 'México, últimos 3 días', hoja() { const s = datos.info.sismos; return s?.length ? s.map(q => fila(lugarSismo(q.lugar), q.magnitud.toFixed(1), haceTexto(q.hora))) : [vacio(s ? 'Ninguno de magnitud 3.5 o más.' : 'No se pudo consultar el reporte.')]; } },
     { id: 'dolar', nombre: 'Dólar', forma: 'dolar', resumen: () => 'Tipo de cambio', hoja() { const c = datos.info.cambio; return c ? [h('div', { class: 'cifras' }, cifra(c.usd_mxn.toFixed(2), 'Pesos por dólar')), conversor(c.usd_mxn).nodo] : [vacio('Sin dato por ahora.')]; } }] },
-  { id: 'agenda', nombre: 'Agenda', usa: ['pendientes', 'recordatorios', 'alarmas'], extra: ['calendario'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>', sub: () => [
+  { id: 'agenda', nombre: 'Agenda', usa: ['pendientes', 'recordatorios', 'alarmas'], extra: ['calendario', 'alarmas/tablet'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>', sub: () => [
     { id: 'recordatorios', nombre: 'Con fecha', titulo: 'Recordatorios', forma: 'reloj', resumen: () => `${hechos('recordatorios')} por venir o vencidos`, hoja: () => [agregar('recordatorios', 'Agregar recordatorio'), ...vivos('recordatorios').sort((a, b) => a.cuando.localeCompare(b.cuando)).map(r => tarea('recordatorios', r))] },
     { id: 'pendientes', nombre: 'Sin fecha', titulo: 'Pendientes', forma: 'lista', resumen: () => `${hechos('pendientes')} por hacer`, hoja: () => [agregar('pendientes', 'Agregar pendiente'), ...vivos('pendientes').map(p => tarea('pendientes', p))] },
-    { id: 'alarmas', nombre: 'Alarmas', forma: 'reloj', resumen: () => 'Todavía no suenan',
-      hoja: () => [agregar('alarmas', 'Agregar alarma'), agregar('temporizadores', 'Poner temporizador'), ...lasAlarmas().map(alarma)] },
+    { id: 'alarmas', nombre: 'Alarmas', forma: 'reloj', resumen: tabletLista,
+      hoja: () => [...sonando(), agregar('alarmas', 'Agregar alarma'), agregar('temporizadores', 'Poner temporizador'), ...lasAlarmas().map(alarma)] },
     { id: 'calendario', nombre: 'Calendario', forma: 'reloj', resumen: () => datos.calendario?.leido ? `${plural(porVenir().length, 'evento', 'eventos')} en 30 días` : 'Solo lectura', hoja: hojaCalendario },
     { id: 'hechas', nombre: 'Hechas', forma: 'lista', resumen: () => 'Quite la marca para regresar una a la lista', hoja() { const l = ['recordatorios', 'pendientes'].flatMap(n => datos[n].filter(t => t.hecho || t.reciente).map(t => tarea(n, t))); return l.length ? l : [vacio('Nada por aquí.')]; } }] },
   { id: 'notas', nombre: 'Notas', usa: ['notas'], icono: '<path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6"/>', forma: () => formaNotas(datos.notas.length), resumen: () => plural(datos.notas.length, 'nota', 'notas'), hoja: () => [agregar('notas', 'Agregar nota'), ...(datos.notas.length ? datos.notas.map(n => { const [uno, ...mas] = n.texto.split('\n'); return h('button', { class: 'nota', onclick: () => EDITA.notas(n) }, h('span', {}, uno || 'Sin texto'), mas.length > 0 && h('span', { class: 'mas' }, mas.join('\n'))); }) : [vacio('Sin notas.')])] },

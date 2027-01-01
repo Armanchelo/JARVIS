@@ -37,20 +37,24 @@ public class Avisos extends BroadcastReceiver {
     new Thread(() -> {
       synchronized (TURNO) {
         try {
-          HttpURLConnection r = abrir(c, "/api/alarmas/proximas");
+          HttpURLConnection r = mandar(c, "/api/alarmas/tablet", reporte(c));
           if (r.getResponseCode() != 200) throw new IOException("HTTP " + r.getResponseCode());
-          List<Aviso> nueva = leer(new String(bytes(r), "UTF-8"), false);
-          mezclar(c, nueva, r.getHeaderFieldDate("Date", System.currentTimeMillis()));
+          JSONObject contesta = new JSONObject(new String(bytes(r), "UTF-8"));
+          mezclar(c, leer(contesta.getJSONArray("proximas"), false), contesta.getJSONArray("ordenes"), r.getHeaderFieldDate("Date", System.currentTimeMillis()));
         } catch (IOException | JSONException | RuntimeException e) { Log.w("JARVIS", "Sigue la copia anterior: " + e); }
       }
       if (despierto.isHeld()) despierto.release();
     }).start();
   }
 
-  static HttpURLConnection abrir(Context c, String ruta) throws IOException {
+  static HttpURLConnection mandar(Context c, String ruta, JSONObject cuerpo) throws IOException {
     HttpURLConnection r = (HttpURLConnection) new URL(new URL(c.getString(R.string.url)), ruta).openConnection();
     r.setConnectTimeout(5000);
     r.setReadTimeout(5000);
+    r.setRequestMethod("POST");
+    r.setRequestProperty("Content-Type", "application/json");
+    r.setDoOutput(true);
+    try (OutputStream s = r.getOutputStream()) { s.write(cuerpo.toString().getBytes("UTF-8")); }
     return r;
   }
 
@@ -63,14 +67,26 @@ public class Avisos extends BroadcastReceiver {
     }
   }
 
-  private static synchronized void mezclar(Context c, List<Aviso> nueva, long servidor) {
+  /** Lo que ya sonó aquí y nadie ha atendido, para verlo y apagarlo desde otro equipo. */
+  private static synchronized JSONObject reporte(Context c) throws JSONException {
+    JSONArray v = new JSONArray();
+    for (Aviso a : lista(c)) if (a.local && a.estado != Estado.HECHO)
+      v.put(new JSONObject().put("clave", a.clave).put("tipo", a.tipo).put("texto", a.texto).put("estado", a.estado.name()).put("toca", a.toca));
+    return new JSONObject().put("avisos", v);
+  }
+
+  private static synchronized void mezclar(Context c, List<Aviso> nueva, JSONArray ordenes, long servidor) throws JSONException {
     lista = Reglas.mezclar(lista(c), nueva, servidor);
+    for (int i = 0; i < ordenes.length(); i++) {
+      JSONObject o = ordenes.getJSONObject(i);
+      Reglas.ordenar(lista, o.getString("clave"), o.getString("orden"), o.getLong("hasta"), System.currentTimeMillis());
+    }
     guardar(c);
   }
 
   static synchronized void avanzar(Context c) { if (Reglas.avanzar(lista(c), System.currentTimeMillis())) guardar(c); }
-  static synchronized void apagar(Context c, Collection<String> claves) { Reglas.apagar(lista(c), claves); guardar(c); }
-  static synchronized void posponer(Context c, Collection<String> claves) { Reglas.posponer(lista(c), claves, System.currentTimeMillis()); guardar(c); }
+  static synchronized void apagar(Context c, Collection<String> claves) { Reglas.apagar(lista(c), claves); guardar(c); pedir(c); }
+  static synchronized void posponer(Context c, Collection<String> claves) { Reglas.posponer(lista(c), claves, System.currentTimeMillis()); guardar(c); pedir(c); }
 
   static synchronized List<Aviso> visibles(Context c) {
     List<Aviso> v = new ArrayList<>();
@@ -91,7 +107,7 @@ public class Avisos extends BroadcastReceiver {
   private static SharedPreferences disco(Context c) { return c.getSharedPreferences("avisos", Context.MODE_PRIVATE); }
 
   private static List<Aviso> lista(Context c) {
-    if (lista == null) try { lista = leer(disco(c).getString("lista", "[]"), true); }
+    if (lista == null) try { lista = leer(new JSONArray(disco(c).getString("lista", "[]")), true); }
     catch (JSONException | RuntimeException e) { Log.e("JARVIS", "Copia dañada", e); lista = new ArrayList<>(); }
     return lista;
   }
@@ -106,8 +122,7 @@ public class Avisos extends BroadcastReceiver {
     programar(c);
   }
 
-  private static List<Aviso> leer(String json, boolean deDisco) throws JSONException {
-    JSONArray todo = new JSONArray(json);
+  private static List<Aviso> leer(JSONArray todo, boolean deDisco) throws JSONException {
     List<Aviso> l = new ArrayList<>();
     for (int i = 0; i < todo.length(); i++) {
       JSONObject o = todo.getJSONObject(i);

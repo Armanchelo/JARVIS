@@ -91,6 +91,9 @@ CREATE TABLE IF NOT EXISTS platica_uso (
     modelo TEXT NOT NULL, entrada INTEGER NOT NULL, en_cache INTEGER NOT NULL, salida INTEGER NOT NULL,
     busquedas INTEGER NOT NULL DEFAULT 0, peticiones INTEGER NOT NULL DEFAULT 1,
     herramientas INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS avisos_tablet (
+  clave TEXT PRIMARY KEY, tipo TEXT NOT NULL, texto TEXT NOT NULL, estado TEXT NOT NULL, toca INTEGER NOT NULL,
+  orden TEXT NOT NULL DEFAULT '', hasta INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS platicas_con_archivos (platica INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS recuerdos (
     id INTEGER PRIMARY KEY AUTOINCREMENT, texto TEXT NOT NULL, categoria TEXT NOT NULL,
@@ -421,6 +424,74 @@ def proximas_alarmas() -> list[dict]:
                for r in filas("SELECT * FROM recordatorios WHERE NOT hecho") if ahora < (x := datetime.fromisoformat(r["cuando"])) <= hasta]
     return [x | {"cuando": x["cuando"].isoformat(), "ms": round(x["cuando"].timestamp() * 1000)}
             for x in sorted(salida, key=lambda x: x["cuando"])]
+
+
+class AvisoTablet(BaseModel):
+    """Algo que ya sonó en la tablet y sigue pendiente de atender ahí."""
+    clave: str = Field(pattern=r"^(alarma|recordatorio)-\d{1,12}-[\dT:.-]{10,32}$")
+    tipo: Literal["alarma", "temporizador", "recordatorio"]
+    texto: str = Field(max_length=2000)
+    estado: Literal["SUENA", "ESPERA", "PERDIDO"]  # ESPERA: pospuesto, o entre una repetición y otra
+    toca: int = Field(ge=0, le=2**53)
+
+
+class ReporteTablet(BaseModel):
+    avisos: list[AvisoTablet] = Field(max_length=200)
+
+
+def _sigue_viva(clave: str) -> bool:
+    """Si la alarma o el recordatorio de un aviso sigue encendido; apagarlo en cualquier equipo calla la tablet."""
+    tipo, id_, _ = clave.split("-", 2)
+    return bool(filas("SELECT 1 FROM alarmas WHERE id = ? AND activa" if tipo == "alarma"
+                      else "SELECT 1 FROM recordatorios WHERE id = ? AND NOT hecho", (int(id_),)))
+
+
+@app.post("/api/alarmas/tablet")
+def sincronizar_tablet(r: ReporteTablet) -> dict:
+    """La tablet dice qué tiene sonando y recibe lo que viene y lo que se atendió en otro equipo.
+
+    Una orden se repite hasta que la tablet deja de reportar el aviso como estaba: así no se pierde si se corta la red.
+    """
+    with closing(db()) as con, con:
+        previas = {f["clave"]: f for f in con.execute("SELECT * FROM avisos_tablet")}
+        con.execute("DELETE FROM avisos_tablet")
+        for a in r.avisos:
+            p = previas.get(a.clave)
+            orden, hasta = (p["orden"], p["hasta"]) if p else ("", 0)
+            if orden == "posponer" and (a.estado == "ESPERA" and a.toca >= hasta or hasta <= datetime.now().timestamp() * 1000):
+                orden = ""  # ya la obedeció, o llegó tarde
+            con.execute("INSERT OR REPLACE INTO avisos_tablet VALUES (?, ?, ?, ?, ?, ?, ?)", (a.clave, a.tipo, a.texto, a.estado, a.toca, orden, hasta))
+    guardar_ajuste("tablet_copia", datetime.now().isoformat(timespec="seconds"))
+    ordenes = [{"clave": f["clave"], "orden": "apagar" if f["orden"] == "apagar" or not _sigue_viva(f["clave"]) else "posponer", "hasta": f["hasta"]}
+               for f in filas("SELECT * FROM avisos_tablet") if f["orden"] or not _sigue_viva(f["clave"])]
+    return {"proximas": proximas_alarmas(), "ordenes": ordenes}
+
+
+@app.get("/api/alarmas/tablet")
+def estado_tablet() -> dict:
+    """`lista`: null si la tablet nunca ha copiado las alarmas; false si lleva más de 10 minutos sin hacerlo."""
+    visto, ahora = ajuste("tablet_copia"), datetime.now()
+    lista = None if not visto else ahora - datetime.fromisoformat(visto) <= timedelta(minutes=10)
+    # Hoy, solo si hay algo que perder: la tablet ya se usaba y algo debe sonar en 24 horas.
+    riesgo = lista is False and any(a["sonido"] and a["cuando"] <= (ahora + timedelta(days=1)).isoformat() for a in proximas_alarmas())
+    return {"visto": visto, "lista": lista, "en_riesgo": riesgo, "avisos": [
+        {"clave": f["clave"], "tipo": f["tipo"], "texto": f["texto"], "estado": f["estado"], "orden": f["orden"],
+         "toca": datetime.fromtimestamp((f["hasta"] if f["orden"] == "posponer" else f["toca"]) / 1000).isoformat(timespec="seconds")}
+        for f in filas("SELECT * FROM avisos_tablet ORDER BY toca") if f["orden"] != "apagar" and _sigue_viva(f["clave"])]}
+
+
+class Atender(BaseModel):
+    orden: Literal["apagar", "posponer"]
+    claves: list[str] = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/alarmas/atender")
+def atender_alarmas(a: Atender) -> dict:
+    """Apaga o pospone 10 minutos lo que suena en la tablet. Ella se entera en su siguiente consulta."""
+    hasta = round((datetime.now() + timedelta(minutes=10)).timestamp() * 1000)
+    marcas = ",".join("?" * len(a.claves))
+    exigir(ejecutar(f"UPDATE avisos_tablet SET orden = ?, hasta = ? WHERE clave IN ({marcas})", (a.orden, hasta, *a.claves)))
+    return estado_tablet()
 
 
 @app.post("/api/alarmas", status_code=201)

@@ -16,6 +16,7 @@ public class Timbre extends Service {
   private final Handler reloj = new Handler();
   private final Runnable tic = this::tic;
   private AudioTrack tono;
+  private int vueltas;
   private MediaPlayer voz;
   private volatile File dicho;      // lo que JARVIS grabó para esta vez, cuando llegue
   private volatile long ronda;      // inicio de lo último que empezó a sonar
@@ -52,6 +53,7 @@ public class Timbre extends Service {
     }
     if (!activo) { stopSelf(); return; }
     despierta(this, 5000);
+    if (++vueltas % 10 == 1) Avisos.pedir(this);   // mientras suena pregunta cada 10 s: la pueden apagar desde otro equipo
     reloj.postDelayed(tic, 1000);
     try { if (ultimo == null) callar(); else sonar(ultimo); }
     catch (RuntimeException e) { Log.e("JARVIS", "No se pudo sonar", e); }   // la pantalla sigue, y se intenta otra vez en un segundo
@@ -111,12 +113,8 @@ public class Timbre extends Service {
         : a.tipo.equals("temporizador") ? "Terminó el temporizador" + (que.isEmpty() ? "." : ": " + que) : que.isEmpty() ? "Es la hora de su alarma." : que;
     new Thread(() -> {
       try {
-        HttpURLConnection r = Avisos.abrir(this, "/api/hablar");
+        HttpURLConnection r = Avisos.mandar(this, "/api/hablar", new JSONObject().put("texto", frase).put("probar", true));   // probar: las horas de silencio no aplican
         r.setReadTimeout(30_000);
-        r.setRequestMethod("POST");
-        r.setRequestProperty("Content-Type", "application/json");
-        r.setDoOutput(true);
-        try (OutputStream s = r.getOutputStream()) { s.write(new JSONObject().put("texto", frase).put("probar", true).toString().getBytes("UTF-8")); }   // probar: las horas de silencio no aplican
         if (r.getResponseCode() != 200) return;
         File f = new File(getCacheDir(), "voz.wav");
         try (FileOutputStream s = new FileOutputStream(f)) { s.write(Avisos.bytes(r)); }

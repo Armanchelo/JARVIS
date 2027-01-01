@@ -111,8 +111,10 @@ async def consultar(que: str) -> tuple:
                  "guia": guia.get(t["id"], "(sin guía)")} for t in lista], None
     if que not in CONSULTAS:
         raise ErrorHerramienta(f"No existe la consulta «{que}».")
-    datos = await _api("GET", CONSULTAS[que])
-    return _limpiar(datos), None
+    datos = _limpiar(await _api("GET", CONSULTAS[que]))
+    if que == "alarmas":
+        return {"alarmas": datos, "sonando_o_pospuesto": (await _api("GET", "/alarmas/tablet"))["avisos"], "tablet": await _tablet()}, None
+    return datos, None
 
 
 # Secciones de la portada y sus partes: los ids de SECCIONES (public/home/home.js) y AREAS (house.js).
@@ -360,11 +362,30 @@ async def _buscar(tipo: str, id_) -> dict:
     return x
 
 
+async def _tablet() -> str:
+    """Si lo que suena va a sonar: depende de que la tablet esté encendida y al día."""
+    e = await _api("GET", "/alarmas/tablet")
+    if e["lista"]:
+        return "La tablet de pared tiene la lista al día: ahí suena."
+    return ("Todavía NO SUENA en ningún lado: la tablet nunca ha copiado las alarmas." if e["lista"] is None else
+            f"QUIZÁ NO SUENE: la tablet no copia las alarmas desde el {_valor('cuando', e['visto'])}.")
+
+
+async def atender_alarma(orden: str) -> tuple:
+    e = await _api("GET", "/alarmas/tablet")
+    if not e["avisos"]:
+        raise ErrorHerramienta("No hay nada sonando ni pospuesto en la tablet.")
+    r = await _api("POST", "/alarmas/atender", {"orden": orden, "claves": [a["clave"] for a in e["avisos"]]})
+    que = ", ".join(_valor("texto", a["texto"]) if a["texto"] else f"{'el' if a['tipo'] == 'temporizador' else 'la'} {a['tipo']}" for a in e["avisos"])
+    return {"ok": True, "resultado": f"{'Apagado' if orden == 'apagar' else 'Pospuesto 10 minutos'}: {que}. La tablet obedece en unos segundos si tiene conexión; "
+            "si no, sigue sonando hasta que se toque ahí." + ("" if r["lista"] else " Ahora no tiene conexión.")}, None
+
+
 async def agregar(tipo: str, **campos) -> tuple:
     t = TIPOS[tipo]
     x = await _api("POST", t["ruta"], {k: v for k, v in campos.items() if v is not None})
     texto = f"{t.get('agregue', 'Agregué')} {_nombre(tipo, x)}" + (f" ({x['estado']})" if "estado" in x else "")
-    return ({"ok": True, "resultado": texto, "id": x["id"]},
+    return ({"ok": True, "resultado": texto, "id": x["id"]} | ({"tablet": await _tablet()} if tipo in ("alarma", "recordatorio") else {}),
             _accion(texto, "Deshacer", "Deshecho", "DELETE", f"{t['ruta']}/{x['id']}",
                     revisar=_revisar(tipo, x, IDENTIDAD)))
 
@@ -536,13 +557,15 @@ DEFINICIONES = [
     _def("agregar_nota", "Crea una nota en la portada.", {"texto": _TEXTO}, {"color": _COLOR}),
     _def("cambiar_nota", "Edita el texto o color de una nota. El texto nuevo reemplaza al anterior completo.",
          {"id": _ID}, {"texto": _TEXTO, "color": _COLOR}),
-    _def("agregar_recordatorio", "Crea un recordatorio con fecha. Solo se ve en la portada: no suena ni avisa.",
+    _def("agregar_recordatorio", "Crea un recordatorio con fecha. Suena a su hora en la tablet de pared; `tablet` dice si está lista.",
          {"texto": _TEXTO, "cuando": _CUANDO}),
     _def("cambiar_recordatorio", "Edita un recordatorio o lo marca como hecho o sin hacer.", {"id": _ID},
          {"texto": _TEXTO, "cuando": _CUANDO, "hecho": _HECHO}),
     _def("agregar_alarma", "Pone un temporizador («pon 10 minutos»: `minutos`) o una alarma («despiértame a las 6»: `hora`; con fecha: "
          "`cuando`). Mande solo uno de los tres. TODAVÍA NO SUENA: solo queda en la Agenda. Para recordar algo que hay que hacer, "
          "use agregar_recordatorio.", {}, {"minutos": {"type": "number", "description": "De 0.1 a 1440; 90 segundos es 1.5"}} | _ALARMA),
+    _def("atender_alarma", "Apaga o pospone 10 minutos lo que está sonando o pospuesto en la tablet («apaga la alarma» mientras suena, «cinco minutos más»). Siempre son 10 "
+         "minutos. Para quitar una que todavía no suena use cambiar_alarma.", {"orden": {"type": "string", "enum": ["apagar", "posponer"]}}),
     _def("cambiar_alarma", "Edita, apaga o enciende una alarma. Para cancelar o quitar un temporizador o una alarma, activa=false.",
          {"id": _ID}, _ALARMA | {"activa": _HECHO}),
     _def("agregar_libro", "Agrega un libro al librero.", {"titulo": _TEXTO}, _LIBRO),
@@ -582,7 +605,7 @@ TEMA_CONSULTA = {"pendientes": "agenda", "recordatorios": "agenda", "alarmas": "
 TEMA_TIPO = {"pendiente": "agenda", "recordatorio": "agenda", "alarma": "agenda", "nota": "notas", "libro": "libros", "recuerdo": "memoria"}
 NECESITA = {"mi_ubicacion": ("ubicacion", 1), "proponer_ubicacion": ("ubicacion", 2), "consultar_notas_campo": ("campo", 1),
             "consultar_calendario": ("agenda", 1), "buscar_archivos": ("archivos", 1), "leer_archivo": ("archivos", 1),
-            "crear_copia": ("archivos", 2), "cambiar_luz": ("casa", 2),
+            "crear_copia": ("archivos", 2), "atender_alarma": ("agenda", 2), "cambiar_luz": ("casa", 2),
             "proponer_recuerdo": ("memoria", 2)}
 NECESITA |= {f"{verbo}_{tipo}": (tema, 2) for tipo, tema in TEMA_TIPO.items() for verbo in ("agregar", "cambiar")}
 SIN_TEMA = {"abrir_seccion", "abrir_mapa", "consultar_lugar", "consultar_rgna", "consultar_predio", "cambiar_perilla"}
@@ -624,7 +647,7 @@ def limites(permisos: dict[str, int]) -> str:
                      for k, (nombre, tope, _) in app.TEMAS.items() if permisos[k] < tope)
 
 
-FUNCIONES = {f.__name__: f for f in (consultar, buscar_archivos, abrir_seccion, abrir_mapa, consultar_notas_campo, consultar_lugar, consultar_rgna,
+FUNCIONES = {f.__name__: f for f in (consultar, atender_alarma, buscar_archivos, abrir_seccion, abrir_mapa, consultar_notas_campo, consultar_lugar, consultar_rgna,
                                      consultar_predio, cambiar_luz, cambiar_perilla, proponer_borrar, proponer_recuerdo,
                                      proponer_ubicacion)}
 

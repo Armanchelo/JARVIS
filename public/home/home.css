@@ -142,6 +142,7 @@ textarea::placeholder, input::placeholder { color: var(--medio); opacity: 1; }
 .portal { display: inline-flex; align-items: center; height: 56px; padding: 0 24px; color: var(--medio); } .portal:hover { color: var(--texto); }
 .cuadro { margin: auto; width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 28px; border: 1px solid var(--grado); border-radius: 20px; background: #0b151e; color: var(--texto); } .cuadro::backdrop { background: rgba(3, 7, 11, .72); }
 .cuadro[open] { animation: asoma .18s; } .cuadro h2 { font-size: 26px; font-weight: 650; color: var(--texto); margin: 0 0 20px; }
+.sonando { color: var(--ambar, #ffbe5c); } .sonando button { min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: 22px; font-weight: 550; }
 .dias { display: flex; gap: 6px; }
 .dias button { flex: 1; min-width: 0; height: 44px; padding: 0; text-align: center; justify-content: center; border: 1.75px solid var(--grado); border-radius: 10px; color: var(--medio); } .dias button[aria-checked=true] { background: var(--cian); border-color: var(--cian); color: #04121d; font-weight: 700; }
 .cuadro .campo { display: block; margin-bottom: 18px; } .cuadro .campo > span { display: block; margin-bottom: 6px; font-size: 16px; color: var(--medio); }

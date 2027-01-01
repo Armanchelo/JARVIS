@@ -119,7 +119,57 @@ async def main():
         r, a = await pide("agregar_alarma", cuando="2027-01-05T08:00")
         r, a = await pide("cambiar_alarma", id=r["id"], hora="09:00")
         assert (await web.request(a["metodo"], f"/api{a['ruta']}", json=a["cuerpo"])).json()["cuando"] == "2027-01-05T08:00", a
-        assert len((await pide("consultar", que="alarmas"))[0]) == 3 and "error" in (await pide("agregar_alarma"))[0]
+        assert len((await pide("consultar", que="alarmas"))[0]["alarmas"]) == 3 and "error" in (await pide("agregar_alarma"))[0]
+
+        # La tablet: lo que suena ahí se atiende desde cualquier equipo.
+        async def tablet(*avisos, codigo=200):
+            r = await web.post("/api/alarmas/tablet", json={"avisos": list(avisos)})
+            assert r.status_code == codigo, r.text
+            return r.json()
+        estado = lambda: web.get("/api/alarmas/tablet")
+        ms = lambda f: round(f.timestamp() * 1000)
+        assert (await estado()).json() == {"visto": None, "lista": None, "en_riesgo": False, "avisos": []}
+        assert "NO SUENA" in (await pide("agregar_alarma", minutos=30))[0]["tablet"]
+        r, _ = await pide("agregar_alarma", hora="12:01", texto="Junta")
+        Reloj.ahora = datetime(2027, 1, 1, 12, 1, 5)
+        junta = {"clave": f"alarma-{r['id']}-2027-01-01T12:01:00", "tipo": "alarma", "texto": "Junta", "estado": "SUENA", "toca": ms(Reloj.ahora)}
+        x = await tablet(junta)
+        assert x["ordenes"] == [] and x["proximas"] == (await web.get("/api/alarmas/proximas")).json()
+        e = (await estado()).json()
+        assert e["lista"] and [a["estado"] for a in e["avisos"]] == ["SUENA"]
+        # Posponer: se repite hasta que la tablet lo cumple, y después no estorba.
+        assert "Pospuesto 10 minutos: «Junta»" in (await pide("atender_alarma", orden="posponer"))[0]["resultado"]
+        hasta = ms(Reloj.ahora + timedelta(minutes=10))
+        for _ in range(2):
+            assert (await tablet(junta))["ordenes"] == [{"clave": junta["clave"], "orden": "posponer", "hasta": hasta}]
+        assert (await estado()).json()["avisos"][0]["toca"] == "2027-01-01T12:11:05"
+        assert (await tablet(junta | {"estado": "ESPERA", "toca": hasta}))["ordenes"] == []
+        Reloj.ahora += timedelta(minutes=10)
+        assert (await tablet(junta))["ordenes"] == []
+        # Una orden que llega tarde no cuenta.
+        await web.post("/api/alarmas/atender", json={"orden": "posponer", "claves": [junta["clave"]]})
+        Reloj.ahora += timedelta(minutes=11)
+        assert (await tablet(junta))["ordenes"] == []
+        # Apagar: desaparece al momento y la orden sigue hasta que la tablet deja de reportarla.
+        r = await web.post("/api/alarmas/atender", json={"orden": "apagar", "claves": [junta["clave"]]})
+        assert r.json()["avisos"] == [] and (await tablet(junta))["ordenes"][0]["orden"] == "apagar"
+        assert (await tablet())["ordenes"] == [] and "error" in (await pide("atender_alarma", orden="apagar"))[0]
+        # Apagar o borrar la alarma misma, o marcar hecho el recordatorio, también la calla.
+        id_ = int(junta["clave"].split("-")[1])
+        await cambia(id_, activa=False)
+        assert (await tablet(junta))["ordenes"][0]["orden"] == "apagar" and (await estado()).json()["avisos"] == []
+        rec = (await web.get("/api/recordatorios")).json()[0]
+        aviso = {"clave": f"recordatorio-{rec['id']}-{rec['cuando']}", "tipo": "recordatorio", "texto": "llamar", "estado": "PERDIDO", "toca": 0}
+        assert (await tablet(aviso))["ordenes"] == []
+        await web.patch(f"/api/recordatorios/{rec['id']}", json={"hecho": True})
+        assert (await tablet(aviso))["ordenes"][0]["orden"] == "apagar"
+        for malo in (junta | {"clave": "alarma-1-x'"}, junta | {"estado": "HECHO"}, junta | {"toca": -1}):
+            await tablet(malo, codigo=422)
+        assert (await web.post("/api/alarmas/atender", json={"orden": "apagar", "claves": ["alarma-999-x"]})).status_code == 404
+        # Más de 10 minutos sin copiar: avisa si algo debe sonar en 24 horas.
+        Reloj.ahora += timedelta(minutes=11)
+        e = (await estado()).json()
+        assert e["lista"] is False and e["en_riesgo"] and "QUIZÁ NO SUENE" in (await pide("consultar", que="alarmas"))[0]["tablet"]
     print("ok")
 
 

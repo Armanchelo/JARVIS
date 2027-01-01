@@ -61,6 +61,14 @@ public class ReglasTest {
     Reglas.avanzar(l, T + 10 * MIN); Reglas.apagar(l, Arrays.asList("a"));
     l = Reglas.mezclar(l, l(a("a", "alarma", T)), T - MIN); es(l.size(), 1); es(l.get(0).estado, Estado.HECHO);
     es(claves(Reglas.mezclar(l, l(), T + 2 * Reglas.DIA)), "");
+
+    // Órdenes de otro equipo: apagar, también lo pospuesto; posponer una sola vez; nada a lo que no ha sonado.
+    a = a("a", "alarma", T); l = l(a);
+    Reglas.ordenar(l, "a", "apagar", 0, T - MIN); es(a.estado, Estado.ESPERA);
+    Reglas.avanzar(l, T);
+    for (int k = 0; k < 2; k++) { Reglas.ordenar(l, "a", "posponer", T + 10 * MIN, T + k); es(a.toca, T + 10 * MIN); es(a.visible(), false); }
+    Reglas.avanzar(l, T + 10 * MIN); Reglas.ordenar(l, "a", "posponer", T + 10 * MIN, T + 10 * MIN); es(a.estado, Estado.SUENA);   // llegó tarde
+    Reglas.posponer(l, Arrays.asList("a"), T + 11 * MIN); Reglas.ordenar(l, "a", "apagar", 0, T + 12 * MIN); es(a.estado, Estado.HECHO);
     System.out.println("ok");
   }
 }
