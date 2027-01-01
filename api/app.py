@@ -110,6 +110,13 @@ CREATE INDEX IF NOT EXISTS campo_notas_proyecto ON campo_notas (proyecto_id);
 CREATE TABLE IF NOT EXISTS campo_imagenes (
     id TEXT PRIMARY KEY, tipo TEXT NOT NULL, bytes INTEGER NOT NULL,
     creado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS variables (
+    id TEXT PRIMARY KEY, proyecto TEXT, tipo TEXT NOT NULL, nombre TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+    cambio INTEGER NOT NULL, cuerpo TEXT NOT NULL, huella TEXT, vence TEXT, creado TEXT NOT NULL,
+    actualizado TEXT NOT NULL, borrado TEXT);
+CREATE TABLE IF NOT EXISTS variables_versiones (
+    id TEXT NOT NULL, revision INTEGER NOT NULL, nombre TEXT NOT NULL, cuerpo TEXT NOT NULL,
+    actualizado TEXT NOT NULL, PRIMARY KEY (id, revision));
 """
 
 
@@ -1828,6 +1835,9 @@ def borrar_proyecto_campo(id_: str) -> None:
     exigir(ejecutar("DELETE FROM campo_proyectos WHERE id = ?", (id_,)))
     ejecutar("DELETE FROM campo_notas WHERE proyecto_id = ?", (id_,))
     _borrar_fotos(_fotos_de(notas))
+    with closing(db()) as con, con:  # sus variables no se pierden: pasan a Generales
+        for v in con.execute("SELECT * FROM variables WHERE proyecto = ?", (id_,)).fetchall():
+            _escribir_variable(con, v["id"], proyecto=None, nombre=_nombre_libre(con, v["nombre"], None, v["id"]))
 
 
 @app.get("/api/campo/proyectos/{id_}/notas")
@@ -1927,6 +1937,227 @@ def leer_miniatura_campo(id_: str) -> FileResponse:
         raise HTTPException(404, "Esa foto no tiene miniatura.", headers={"Cache-Control": "no-store"})
     return FileResponse(_miniatura(id_), media_type="image/jpeg",
                         headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+# --------------------------------------------------------------- Variables
+# Resultados de las herramientas de SHParro para usarlos en otra. El formato está en
+# docs/project-format.md de ese repo. Aquí solo se cuida que nada se pierda ni se pise: si una
+# variable sirve para un campo lo decide SHParro.
+
+DIAS_RECIENTE = 7
+MAX_PUNTOS = 5000
+
+
+class NuevaVariable(BaseModel, extra="allow"):
+    """Los campos que esta versión no conoce se guardan tal cual."""
+    type: str = Field(pattern=r"^[a-z-]{1,40}$")
+    name: str = Field(min_length=1, max_length=120)
+    project: str | None = Field(None, pattern=ID_CAMPO)
+    system: dict | None = None
+    data: dict
+    key: str | None = Field(None, max_length=100)  # mismo cálculo con los mismos datos: renueva la Reciente
+    keep: bool = False  # guardada con nombre; si no, queda en Recientes
+
+
+class CambioVariable(BaseModel, extra="allow"):
+    revision: int
+    name: str | None = Field(None, min_length=1, max_length=120)
+    project: str | None = Field(None, pattern=ID_CAMPO)
+    keep: bool = False
+    data: dict | None = None
+    corrected: bool = False  # el valor lo escribió una persona: se conserva el original
+    original: bool = False  # volver al valor original
+
+
+COLUMNAS_VARIABLE = {"id", "project", "type", "name", "revision", "created", "updated", "expires", "deleted",
+                     "key", "keep", "corrected"}
+
+
+def _variable(v: dict) -> dict:
+    return json.loads(v["cuerpo"]) | {
+        "id": v["id"], "project": v["proyecto"], "type": v["tipo"], "name": v["nombre"], "revision": v["revision"],
+        "created": v["creado"], "updated": v["actualizado"], "expires": v["vence"], "deleted": v["borrado"]}
+
+
+def _cuerpo_variable(tipo: str, datos: dict) -> str:
+    """El JSON que se guarda. Rechaza lo que después no se podría usar."""
+    numero = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
+    data = datos["data"]
+    if tipo == "points":
+        puntos = data.get("points")
+        if not isinstance(puntos, list) or not puntos:
+            raise HTTPException(422, "La lista no tiene puntos.")
+        if len(puntos) > MAX_PUNTOS:
+            raise HTTPException(422, f"Una variable admite hasta {MAX_PUNTOS:,} puntos; esta lista tiene {len(puntos):,}.")
+        ejes = ("lat", "lon") if (datos.get("system") or {}).get("kind") == "geographic" else ("n", "e")
+        if not datos.get("system") or not all(isinstance(p, dict) and isinstance(p.get("name"), str)
+                                              and all(numero(p.get(eje)) for eje in ejes) for p in puntos):
+            raise HTTPException(422, "Cada punto necesita nombre y coordenadas, y la lista su sistema.")
+    elif tipo == "number" and not (numero(data.get("value")) and isinstance(data.get("unit"), str)):
+        raise HTTPException(422, "El número necesita valor y unidad.")
+    try:
+        texto = json.dumps({k: x for k, x in datos.items() if k not in COLUMNAS_VARIABLE}, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        raise HTTPException(422, "Hay un valor que no es un número válido.") from None
+    if len(texto) > 4_000_000:
+        raise HTTPException(413, "La variable es demasiado grande.")
+    return texto
+
+
+def _siguiente_cambio(con: sqlite3.Connection) -> int:
+    con.execute("INSERT INTO ajustes (clave, valor) VALUES ('variables_cambio', '1') "
+                "ON CONFLICT(clave) DO UPDATE SET valor = CAST(valor AS INTEGER) + 1")
+    return int(con.execute("SELECT valor FROM ajustes WHERE clave = 'variables_cambio'").fetchone()[0])
+
+
+def _ocupa_nombre(con: sqlite3.Connection, nombre: str, proyecto: str | None, id_: str) -> bool:
+    return any(v["nombre"].casefold() == nombre.casefold() for v in con.execute(
+        "SELECT nombre FROM variables WHERE proyecto IS ? AND id <> ? AND vence IS NULL AND borrado IS NULL", (proyecto, id_)))
+
+
+def _nombre_libre(con: sqlite3.Connection, nombre: str, proyecto: str | None, id_: str) -> str:
+    libre, n = nombre, 1
+    while _ocupa_nombre(con, libre, proyecto, id_):
+        n += 1
+        libre = f"{nombre} ({n})"
+    return libre
+
+
+def _escribir_variable(con: sqlite3.Connection, id_: str, **columnas) -> None:
+    columnas["cambio"] = _siguiente_cambio(con)
+    con.execute(f"UPDATE variables SET {', '.join(f'{c} = ?' for c in columnas)} WHERE id = ?", (*columnas.values(), id_))
+
+
+def _leer_variable(con: sqlite3.Connection, id_: str) -> dict:
+    v = con.execute("SELECT * FROM variables WHERE id = ?", (id_,)).fetchone()
+    if not v:
+        raise HTTPException(404, "Esa variable ya no existe.")
+    return dict(v)
+
+
+def _exigir_proyecto(con: sqlite3.Connection, proyecto: str | None) -> None:
+    if proyecto and not con.execute("SELECT 1 FROM campo_proyectos WHERE id = ?", (proyecto,)).fetchone():
+        raise HTTPException(404, "Ese proyecto no está en JARVIS.")
+
+
+def _vencimiento() -> str:
+    return (datetime.now(timezone.utc) + timedelta(days=DIAS_RECIENTE)).isoformat(timespec="seconds")
+
+
+def _quitar_vencidas() -> None:
+    with closing(db()) as con, con:
+        con.execute("DELETE FROM variables WHERE vence < ?", (_ahora(),))
+        con.execute("DELETE FROM variables_versiones WHERE id NOT IN (SELECT id FROM variables)")
+
+
+@app.get("/api/variables")
+def listar_variables(desde: int = 0) -> dict:
+    """Lo cambiado después de `desde` y los ids que existen, para que cada equipo ponga al día su copia."""
+    _quitar_vencidas()
+    with closing(db()) as con:
+        todas = con.execute("SELECT id, cambio FROM variables").fetchall()
+        cambio = con.execute("SELECT valor FROM ajustes WHERE clave = 'variables_cambio'").fetchone()
+        cambio = int(cambio[0]) if cambio else 0
+        desde = desde if desde <= cambio else 0  # se restauró un respaldo: se manda todo
+        return {"cambio": cambio, "ids": [v["id"] for v in todas],
+                "variables": [_variable(dict(v)) for v in con.execute(
+                    "SELECT * FROM variables WHERE cambio > ? ORDER BY cambio", (desde,))]}
+
+
+@app.post("/api/variables", status_code=201)
+def crear_variable(n: NuevaVariable) -> dict:
+    datos = n.model_dump()
+    nombre = n.name.strip() or "Sin nombre"
+    cuerpo = _cuerpo_variable(n.type, datos)
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        _exigir_proyecto(con, n.project)
+        repetida = n.key and not n.keep and con.execute(
+            "SELECT id FROM variables WHERE huella = ? AND vence IS NOT NULL AND borrado IS NULL", (n.key,)).fetchone()
+        if repetida:
+            id_ = repetida["id"]
+            _escribir_variable(con, id_, vence=_vencimiento(), actualizado=_ahora(), cuerpo=cuerpo)
+        else:
+            id_ = f"var-{uuid.uuid4()}"
+            if n.keep and _ocupa_nombre(con, nombre, n.project, id_):
+                raise HTTPException(409, f"Ya hay una variable «{nombre}» ahí.")
+            con.execute("INSERT INTO variables (id, proyecto, tipo, nombre, cambio, cuerpo, huella, vence, creado, actualizado) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (id_, n.project if n.keep else None, n.type, nombre, _siguiente_cambio(con), cuerpo, n.key,
+                         None if n.keep else _vencimiento(), _ahora(), _ahora()))
+        return _variable(_leer_variable(con, id_))
+
+
+@app.patch("/api/variables/{id_}")
+def cambiar_variable(id_: str, c: CambioVariable) -> dict:
+    """412: otro equipo la cambió antes. 409: ese nombre ya está ocupado ahí."""
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        v = _leer_variable(con, id_)
+        if v["borrado"]:
+            raise HTTPException(404, "Esa variable está en la papelera.")
+        if v["revision"] != c.revision:
+            raise HTTPException(412, "Otro equipo cambió esta variable. Revisa el valor nuevo antes de guardar.")
+        pedido = c.model_dump(exclude_unset=True)
+        nombre = (c.name or v["nombre"]).strip() or v["nombre"]
+        proyecto = c.project if "project" in pedido else v["proyecto"]
+        if proyecto != v["proyecto"]:
+            _exigir_proyecto(con, proyecto)
+        queda = c.keep or c.corrected or v["vence"] is None  # lo corregido a mano no se pierde a los 7 días
+        if queda and c.corrected and not c.name:
+            nombre = _nombre_libre(con, nombre, proyecto, id_)
+        if queda and _ocupa_nombre(con, nombre, proyecto, id_):
+            raise HTTPException(409, f"Ya hay una variable «{nombre}» ahí.")
+        antes = json.loads(v["cuerpo"])
+        nuevo = antes | {k: x for k, x in pedido.items() if k not in COLUMNAS_VARIABLE | {"original"} and x is not None}
+        if c.original and antes.get("original"):
+            nuevo = nuevo | antes["original"] | {"original": None}
+        elif c.corrected:
+            nuevo["original"] = antes.get("original") or {"data": antes["data"], "system": antes.get("system")}
+        elif c.data is not None:  # la volvió a calcular una herramienta
+            nuevo["original"] = None
+        con.execute("INSERT INTO variables_versiones VALUES (?, ?, ?, ?, ?)",
+                    (id_, v["revision"], v["nombre"], v["cuerpo"], v["actualizado"]))
+        _escribir_variable(con, id_, nombre=nombre, proyecto=proyecto, revision=v["revision"] + 1, actualizado=_ahora(),
+                           cuerpo=_cuerpo_variable(v["tipo"], nuevo), vence=None if queda else v["vence"])
+        return _variable(_leer_variable(con, id_))
+
+
+@app.post("/api/variables/{id_}/usar")
+def usar_variable(id_: str) -> dict:
+    """Una Reciente que ya se usó en un trabajo no vence: pasa a guardada con su nombre."""
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        v = _leer_variable(con, id_)
+        if v["vence"]:
+            _escribir_variable(con, id_, vence=None, nombre=_nombre_libre(con, v["nombre"], v["proyecto"], id_))
+        return _variable(_leer_variable(con, id_))
+
+
+@app.delete("/api/variables/papelera", status_code=204)
+def vaciar_papelera_variables() -> None:
+    with closing(db()) as con, con:
+        con.execute("DELETE FROM variables WHERE borrado IS NOT NULL")
+        con.execute("DELETE FROM variables_versiones WHERE id NOT IN (SELECT id FROM variables)")
+
+
+@app.delete("/api/variables/{id_}", status_code=204)
+def borrar_variable(id_: str) -> None:
+    """A la papelera, donde espera hasta que se vacíe a mano."""
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        _leer_variable(con, id_)
+        _escribir_variable(con, id_, borrado=_ahora(), vence=None)
+
+
+@app.post("/api/variables/{id_}/recuperar")
+def recuperar_variable(id_: str) -> dict:
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        v = _leer_variable(con, id_)
+        if v["borrado"]:
+            _escribir_variable(con, id_, borrado=None, nombre=_nombre_libre(con, v["nombre"], v["proyecto"], id_))
+        return _variable(_leer_variable(con, id_))
 
 
 # ------------------------------------------------------------ INEGI (proxy)
