@@ -2114,7 +2114,7 @@ def cambiar_variable(id_: str, c: CambioVariable) -> dict:
             nuevo = nuevo | antes["original"] | {"original": None}
         elif c.corrected:
             nuevo["original"] = antes.get("original") or {"data": antes["data"], "system": antes.get("system")}
-        elif c.data is not None:  # la volvió a calcular una herramienta
+        elif c.data is not None and "origin" in pedido:  # la volvió a calcular una herramienta
             nuevo["original"] = None
         con.execute("INSERT INTO variables_versiones VALUES (?, ?, ?, ?, ?)",
                     (id_, v["revision"], v["nombre"], v["cuerpo"], v["actualizado"]))
