@@ -25,7 +25,7 @@ dispositivo del dueño ──Tailscale (HTTPS)──► tailscale serve :443
 
 - Portada: https://jarvis.taile903b4.ts.net/
 - SHParro: https://jarvis.taile903b4.ts.net/shparro/
-- Solo accesibles desde dispositivos de la tailnet del dueño (la laptop `jarvis` y su `iphone-13`).
+- Solo accesibles desde dispositivos de la tailnet del dueño (la laptop `jarvis`, su `iphone-13`, la PC de desarrollo y la tablet de pared).
 - `tailscale serve --bg 8080` ya está configurado y persiste tras reinicios. El usuario es operador de Tailscale, así que `tailscale serve ...` no necesita sudo.
 
 ## Proyectos servidos
@@ -120,7 +120,7 @@ Las rutas no tienen autenticación: la protección es que solo se llega por Tail
 | `api/extract.py` | Saca el texto de PDF (`pdftotext`), Word, Excel (`openpyxl`), CSV, texto y código. La API lo corre como proceso aparte con límite de memoria y de tiempo. Prueba: `python tests/test_files.py`. |
 | `api/make_copy.py` | Hace las copias con cambios. Corre aparte, con los límites de `extract.py`. La misma prueba. |
 | `api/requirements.txt` | Dependencias de Python (se instalan en `.venv/`). |
-| `api/.env` | Claves y secretos, p. ej. `MODEL_API_KEY` (no existe hasta que se cree; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
+| `api/.env` | Claves y secretos, p. ej. `MODEL_API_KEY` (cada equipo tiene el suyo; ver `.env.example`). Está en `.gitignore`. **Nunca** pongas claves en `public/`. |
 | `data/jarvis.db` | Datos personales (SQLite). En `.gitignore`. |
 | `data/profile.md` | Perfil que escribe el dueño, a mano o en la portada (JARVIS › Sobre mí); el modelo solo lo lee. La API crea la plantilla si falta. |
 | `docs/plan-chat.md` | Plan por fases de la capa conversacional y decisiones acordadas. |
