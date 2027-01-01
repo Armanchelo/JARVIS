@@ -1142,6 +1142,7 @@ TEMAS = {  # nombre, nivel más alto que admite (y con el que inicia), qué abar
     "archivos": ("Archivos", 2, "Buscar y leer en su carpeta de archivos y en los que adjunte. Cambiar es hacer una copia: el original no se toca."),
     "ubicacion": ("Ubicación", 2, "Dónde está este equipo. Cambiar es proponer otra ciudad para el clima."),
     "campo": ("Notas de campo", 1, "Los proyectos y notas de SHParro."),
+    "variables": ("Variables", 2, "Los resultados guardados en SHParro: medidas, alturas y coordenadas. Cambiar un valor siempre espera su toque."),
     "memoria": ("Memoria", 2, "Recuerdos y resúmenes. Con «Solo leer» usa los que hay y no guarda nuevos."),
     "internet": ("Internet", 1, "Buscar cuando usted lo pida. El clima, el dólar, los sismos y los datos de INEGI no dependen de esto."),
 }

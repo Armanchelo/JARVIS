@@ -222,7 +222,69 @@ async def main():
     _, p = await platicar([dice("ok")], buscar=True)
     assert [t["type"] for t in p[0]["tools"]] == ["web_search"]
     await memoria()
+    await variables()
     print("ok")
+
+
+async def variables():
+    async def corre(herramienta_, **args):
+        return await ejecutar(herramienta_, json.dumps(args))
+    tools.SHPARRO = app.RAIZ.parent / "SHParro" / "tools.json"
+    utm = {"kind": "utm", "zone": 13, "datum": "itrf2008"}
+    punto = lambda i: {"id": f"V-{i}", "name": f"V-{i}", "n": 3170000.25 + i, "e": 400000.5, "heights": [
+        {"value": 1400 + i, "type": "orthometric"}, {"value": 1375 + i, "type": "ellipsoidal"}]}
+    lote = app.crear_variable(app.NuevaVariable(type="points", name="Lote 4", keep=True, system=utm, data={"points": [punto(i) for i in range(900)]}, origin={"tool": "tran-all"}))
+
+    # Una lista va resumida, con su promedio por tipo de altura; los puntos, solo al pedir esa variable y por partes.
+    r, _ = await corre("consultar_variables", texto="lóte")
+    v = r["variables"][0]
+    assert v["puntos"] == 900 and v["elevación sobre el nivel del mar"]["promedio_m"] == 1849.5 and "V-7" not in json.dumps(r)
+    assert v["extension"]["norte"] == [3170000.25, 3170899.25] and "ITRF2008" in v["sistema"]
+    r, _ = await corre("consultar_variables", variable=lote["id"])
+    hay = len(r["lista_de_puntos"])
+    assert 0 < hay < 900 and f"desde={hay + 1}" in r["faltan"] and len(json.dumps(r, ensure_ascii=False)) < tools.MAX_SALIDA * 1.3
+    r, _ = await corre("consultar_variables", variable=lote["id"], desde=900)
+    assert r["lista_de_puntos"] == [{"punto": "V-899", "norte": 3170899.25, "este": 400000.5, "altura elipsoidal": 2274, "elevación sobre el nivel del mar": 2299}]
+    assert "error" in (await corre("consultar_variables", variable="var-no"))[0]
+
+    # Crear y deshacer. Sin zona o datum no se guarda nada.
+    r, a = await corre("agregar_variable", nombre="Altura media", valor=1432.5, unidad="m", tipo_altura="orthometric")
+    assert "1,432.5 m" in a["texto"] and (await corre("consultar_variables", texto="altura media"))[0]["variables"][0]["valor"] == 1432.5
+    altura = r["id"]
+    for mal in ({"puntos": [{"nombre": "A", "norte": 1, "este": 2}]}, {"puntos": [{"nombre": "A", "norte": 1, "este": 2}], "datum": "itrf2008"},
+                {"puntos": [{"nombre": "A", "norte": 1}], "datum": "local"}, {"puntos": [{"nombre": "A", "lat": 95, "lon": 0}], "datum": "wgs84"}, {}):
+        r, x = await corre("agregar_variable", nombre="Mal", **mal)
+        assert "error" in r and x is None, mal
+    r, x = await corre("agregar_variable", nombre="BN", puntos=[{"nombre": "B", "lat": 28.6, "lon": -106.1}], datum="wgs84")
+    assert (await corre("consultar_variables", variable=r["id"]))[0]["punto"] == {"punto": "B", "lat": 28.6, "lon": -106.1}
+    await usar(x)
+    assert (await corre("consultar_variables"))[0]["encontradas"] == 2  # la deshecha quedó en la papelera
+
+    # Cambiar solo se propone: antes y después a la vista, y nada cambia sin el toque.
+    r, x = await corre("proponer_cambio_variable", variable=altura, valor=1433.1)
+    assert "1,432.5 m → 1,433.1 m" in x["texto"] and x["boton"] == "Cambiar" and "TODAVÍA NO" in r["estado"]
+    assert (await corre("consultar_variables", variable=altura))[0]["valor"] == 1432.5
+    await usar(x)
+    r = (await corre("consultar_variables", variable=altura))[0]
+    assert r["valor"] == 1433.1 and r["corregida_a_mano"] == {"valor_original": 1432.5}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app), base_url="http://x") as c:
+        assert (await c.patch("/api" + x["ruta"], json=x["cuerpo"])).status_code == 412  # un botón viejo no pisa nada
+    _, x = await corre("proponer_cambio_variable", variable=lote["id"], punto="V-3", nuevo={"este": 400001, "altura": 1500})
+    assert "este de V-3: 400,000.5 → 400,001" in x["texto"] and "altura de V-3: 1,403 → 1,500 m" in x["texto"]
+    await usar(x)
+    p = (await corre("consultar_variables", variable=lote["id"], desde=4))[0]["lista_de_puntos"][0]
+    assert p == {"punto": "V-3", "norte": 3170003.25, "este": 400001, "altura elipsoidal": 1378, "elevación sobre el nivel del mar": 1500}
+    for mal in ({"punto": "V-3", "nuevo": {"lat": 1}}, {"punto": "X", "nuevo": {"este": 1}}, {"punto": "V-3"}, {"valor": 2}, {}):
+        r, x = await corre("proponer_cambio_variable", variable=lote["id"], **mal)
+        assert "error" in r and x is None, mal
+
+    # Abrir espera el botón, y solo donde sirve.
+    _, x = await corre("abrir_variable", variable=lote["id"], herramienta="stakeout")
+    assert (x["metodo"], x["ruta"]) == ("IR", f"/shparro/#tool=stakeout&variable={lote['id']}")
+    for h in ("armaps", "rpp"):
+        r, x = await corre("abrir_variable", variable=altura, herramienta=h)
+        assert "error" in r and x is None, h
+    assert "Variables (en todas)" in json.dumps((await corre("consultar", que="herramientas_shparro"))[0], ensure_ascii=False)
 
 
 async def memoria():
@@ -363,9 +425,9 @@ async def memoria():
     crud = lambda *tipos: {f"{v}{t}" for t in tipos for v in ("agregar_", "cambiar_", "proponer_borrar:")}
     leer = {"agenda": {"consultar:pendientes", "consultar:recordatorios", "consultar:alarmas", "consultar_calendario"}, "notas": {"consultar:notas"}, "libros": {"consultar:libros"},
             "casa": {"consultar:luz"}, "archivos": {"buscar_archivos", "leer_archivo"}, "ubicacion": {"mi_ubicacion"},
-            "campo": {"consultar:proyectos_campo", "consultar_notas_campo"}, "memoria": set(), "internet": set()}
+            "campo": {"consultar:proyectos_campo", "consultar_notas_campo"}, "variables": {"consultar_variables", "abrir_variable"}, "memoria": set(), "internet": set()}
     escribir = {"agenda": crud("pendiente", "recordatorio", "alarma"), "notas": crud("nota"), "libros": crud("libro"), "casa": {"cambiar_luz"}, "archivos": {"crear_copia"},
-                "ubicacion": {"proponer_ubicacion"}, "memoria": crud("recuerdo") | {"proponer_recuerdo"}}
+                "ubicacion": {"proponer_ubicacion"}, "variables": {"agregar_variable", "proponer_cambio_variable"}, "memoria": crud("recuerdo") | {"proponer_recuerdo"}}
     for tema, (_, tope, _) in app.TEMAS.items():
         for n in range(tope + 1):
             app.cambiar_permiso(tema, app.Permiso(nivel=n))
