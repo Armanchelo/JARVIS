@@ -17,6 +17,24 @@ const cifra = (valor, nombre) => h('div', { class: 'cifra' }, h('b', {}, valor),
 const vacio = t => h('p', { class: 'vacio' }, t);
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const vivos = nombre => datos[nombre].filter(t => !t.hecho || t.reciente);
+const fechaDe = f => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
+const porVenir = () => (datos.calendario?.eventos ?? []).filter(e => e.todo_el_dia ? e.fin >= fechaDe(new Date()) : new Date(e.fin) >= new Date());
+const diaDe = iso => cuandoTexto(`${iso.slice(0, 10)}T00:00`).replace(/, [^,]*$/, ''), horaDe = iso => cuandoTexto(iso).split(', ').pop();
+function evento(e, hoy) {
+  const unDia = e.inicio.slice(0, 10) === e.fin.slice(0, 10), sigue = e.inicio.slice(0, 10) < hoy;   // sigue: empezó otro día
+  const fin = !unDia ? `Hasta: ${diaDe(e.fin)}${e.todo_el_dia ? '' : `, ${horaDe(e.fin)}`}` : e.fin !== e.inicio && `Hasta las ${horaDe(e.fin)}`;
+  return fila(e.titulo, e.todo_el_dia ? 'Todo el día' : sigue ? 'En curso' : horaDe(e.inicio), [fin, e.lugar].filter(Boolean).join(' · '));
+}
+/** Lo que falta del calendario, por día. */
+function hojaCalendario() {
+  const c = datos.calendario, hoy = fechaDe(new Date()), dias = new Map();
+  if (!c) return [vacio('No se pudo leer el calendario.')];
+  if (!c.configurado) return [vacio('Falta la dirección del calendario: CALENDAR_URL en api/.env.')];
+  if (!c.leido && !c.falla) return [vacio('Leyendo el calendario…')];
+  for (const e of porVenir()) { const d = e.inicio.slice(0, 10) < hoy ? hoy : e.inicio.slice(0, 10); dias.set(d, [...dias.get(d) ?? [], evento(e, hoy)]); }
+  return [c.falla && vacio(c.leido ? `No se pudo actualizar. Esto es de ${haceTexto(c.leido)}.` : 'No se pudo leer el calendario. Revise la dirección o la conexión.'),
+    ...[...dias].flatMap(([d, filas]) => [h('h2', {}, diaDe(d)), ...filas]), !dias.size && c.leido && vacio('Nada en los próximos 30 días.')];
+}
 function tarea(nombre, t) {
   const vence = t.cuando && !t.hecho && new Date(t.cuando) < new Date();
   return h('div', { class: `fila tarea ${vence ? 'vencido' : ''}` }, h('button', { role: 'checkbox', 'aria-checked': String(!!t.hecho), async onclick() {
@@ -94,9 +112,10 @@ const SECCIONES = [
         c && fila('Lluvia', `${c.lluvia_prob ?? 0} %`), c && fila('Sol', `${c.amanecer.slice(11, 16)} a ${c.atardecer.slice(11, 16)}`), fila('Luna', faseLuna(new Date())), h('button', { class: 'fila', onclick: cambiarCiudad }, h('span', {}, 'Ciudad'), h('b', {}, `${c?.lugar ?? ''} ›`))]; } },
     { id: 'sismos', nombre: 'Sismos', forma: () => formaSismos(datos.info.sismos ?? []), vistaDe: 'mapa', resumen: () => 'México, últimos 3 días', hoja() { const s = datos.info.sismos; return s?.length ? s.map(q => fila(lugarSismo(q.lugar), q.magnitud.toFixed(1), haceTexto(q.hora))) : [vacio(s ? 'Ninguno de magnitud 3.5 o más.' : 'No se pudo consultar el reporte.')]; } },
     { id: 'dolar', nombre: 'Dólar', forma: 'dolar', resumen: () => 'Tipo de cambio', hoja() { const c = datos.info.cambio; return c ? [h('div', { class: 'cifras' }, cifra(c.usd_mxn.toFixed(2), 'Pesos por dólar')), conversor(c.usd_mxn).nodo] : [vacio('Sin dato por ahora.')]; } }] },
-  { id: 'agenda', nombre: 'Agenda', usa: ['pendientes', 'recordatorios'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>', sub: () => [
+  { id: 'agenda', nombre: 'Agenda', usa: ['pendientes', 'recordatorios'], extra: ['calendario'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>', sub: () => [
     { id: 'recordatorios', nombre: 'Con fecha', titulo: 'Recordatorios', forma: 'reloj', resumen: () => `${hechos('recordatorios')} por venir o vencidos`, hoja: () => [agregar('recordatorios', 'Agregar recordatorio'), ...vivos('recordatorios').sort((a, b) => a.cuando.localeCompare(b.cuando)).map(r => tarea('recordatorios', r))] },
     { id: 'pendientes', nombre: 'Sin fecha', titulo: 'Pendientes', forma: 'lista', resumen: () => `${hechos('pendientes')} por hacer`, hoja: () => [agregar('pendientes', 'Agregar pendiente'), ...vivos('pendientes').map(p => tarea('pendientes', p))] },
+    { id: 'calendario', nombre: 'Calendario', forma: 'reloj', resumen: () => datos.calendario?.leido ? `${plural(porVenir().length, 'evento', 'eventos')} en 30 días` : 'Solo lectura', hoja: hojaCalendario },
     { id: 'hechas', nombre: 'Hechas', forma: 'lista', resumen: () => 'Quite la marca para regresar una a la lista', hoja() { const l = ['recordatorios', 'pendientes'].flatMap(n => datos[n].filter(t => t.hecho || t.reciente).map(t => tarea(n, t))); return l.length ? l : [vacio('Nada por aquí.')]; } }] },
   { id: 'notas', nombre: 'Notas', usa: ['notas'], icono: '<path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6"/>', forma: () => formaNotas(datos.notas.length), resumen: () => plural(datos.notas.length, 'nota', 'notas'), hoja: () => [agregar('notas', 'Agregar nota'), ...(datos.notas.length ? datos.notas.map(n => { const [uno, ...mas] = n.texto.split('\n'); return h('button', { class: 'nota', onclick: () => EDITA.notas(n) }, h('span', {}, uno || 'Sin texto'), mas.length > 0 && h('span', { class: 'mas' }, mas.join('\n'))); }) : [vacio('Sin notas.')])] },
   { id: 'shparro', nombre: 'SHParro', usa: ['herramientas'], icono: '<path d="M12 3v3M6 6h12v7H6zM9 9.500h6M8 13l-3 8M16 13l3 8M12 13v8"/>', sub: () => datos.herramientas.filter(t => t.status === 'available').map(t => (

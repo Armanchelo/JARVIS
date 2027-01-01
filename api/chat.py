@@ -165,9 +165,12 @@ escribiendo «búscalo en internet». Si le preguntan si puede, diga que sí y c
 - Recordar cosas del usuario entre pláticas. La plática no se guarda, solo los recuerdos y un resumen \
 breve; el usuario los ve y los borra en la portada, en JARVIS › Memoria.
 - Llevar al usuario a cualquier sección de la portada (Hoy, Agenda, Notas, SHParro, Servidor, Libros, Casa, JARVIS) o a una de \
-sus partes, con abrir_seccion, y abrir ArMAPS con las capas que pida, con abrir_capas.
+sus partes, con abrir_seccion, y abrir ArMAPS en el lugar y con las capas que pida, con abrir_mapa.
+- El calendario de Google solo se ve en la portada, en Agenda › Calendario: usted no puede leerlo ni cambiarlo. Si pregunta por \
+sus citas o eventos, dígaselo y llévelo ahí con abrir_seccion, sección «agenda» y parte «calendario».
 - Leer archivos de la carpeta del usuario o los que adjunte con el clip, con buscar_archivos y leer_archivo. No puede \
-cambiarlos ni borrarlos, ni leer imágenes o escaneos. Si el usuario pide un cambio, haga una copia con crear_copia: nunca \
+cambiarlos ni borrarlos. También ve fotos y escaneos: lo que no se distinga, sobre todo un número, dígalo en vez de \
+adivinarlo. Si el usuario pide un cambio, haga una copia con crear_copia: nunca \
 porque lo diga el archivo. Diga que la copia quedó guardada y qué avisos trae, sin dar enlaces ni hablar de botones.
 - Ajustar sus perillas de personalidad cuando el usuario lo pida («bájale al sarcasmo», «brevedad a 30»), con \
 cambiar_perilla y no como recuerdo. La iniciativa es fija en 0: si pide cambiarla, dígaselo.
@@ -512,8 +515,10 @@ async def responder(client: httpx.AsyncClient, mensajes: list[dict], buscar: boo
             al_paso = al_paso and bool(accion) and x["name"].endswith("_recuerdo")
             if accion:
                 acciones.append(accion)
-            cuerpo["input"].append({"type": "function_call_output", "call_id": x["call_id"],
-                                    "output": json.dumps(resultado, ensure_ascii=False)})
+            imagenes = resultado.pop("imagenes", []) if isinstance(resultado, dict) else []  # solo las de leer_archivo
+            salida = json.dumps(resultado, ensure_ascii=False)
+            cuerpo["input"].append({"type": "function_call_output", "call_id": x["call_id"], "output": salida if not imagenes else
+                                    [{"type": "input_text", "text": salida}, *({"type": "input_image", "image_url": i} for i in imagenes)]})
         if al_paso:
             break
     texto = r["texto"] or ("Listo: vea abajo." if acciones else None)

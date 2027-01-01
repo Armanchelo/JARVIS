@@ -27,6 +27,7 @@ jobs:
         if: runner.os == 'Linux'
       - run: python tests/test_tools.py
       - run: python tests/test_files.py
+      - run: python tests/test_calendar.py
       - run: python tests/test_voice.py
       - run: python tests/test_profile.py
       - run: python api/chat.py

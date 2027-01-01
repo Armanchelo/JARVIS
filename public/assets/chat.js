@@ -39,6 +39,19 @@ const conAdjunto = m => m.archivo ? `${m.content}\n\n[Archivo adjunto: «${m.arc
 
 const MAX_ARCHIVO = 25 * 1024 * 1024;
 
+/** El iPhone guarda sus fotos en HEIC, que solo Safari sabe abrir: se manda en JPG. */
+async function aJpeg(f) {
+  const img = new Image(), url = URL.createObjectURL(f);
+  try {
+    img.src = url; await img.decode();
+    const lienzo = h('canvas', { width: img.naturalWidth, height: img.naturalHeight });
+    lienzo.getContext('2d').drawImage(img, 0, 0);
+    const jpg = await new Promise(r => lienzo.toBlob(r, 'image/jpeg', .9));
+    if (!jpg) throw new Error('sin memoria');
+    return new File([jpg], f.name.replace(/\.\w+$/, '.jpg'));
+  } finally { URL.revokeObjectURL(url); }
+}
+
 /** Clip y ficha para adjuntar un archivo, también arrastrándolo a `zona` o pegándolo en ella. Se guarda en JARVIS al elegirlo. */
 export function crearAdjunto({ zona, avisar, cambio }) {
   let subida = null, archivo = null;                                           // archivo: { nombre, avance } y, ya guardado, { ruta }
@@ -54,8 +67,15 @@ export function crearAdjunto({ zona, avisar, cambio }) {
     cambio();
   }
   function poner(x) { const antes = subida; subida = null; antes?.abort(); archivo = x; pintar(); }
-  function subir(f) {
+  async function subir(f) {
     if (!f || boton.disabled) return;
+    if (/\.hei[cf]$/i.test(f.name)) {
+      avisar(''); poner({ nombre: f.name, avance: 0 });                        // ya cuenta como subiendo: el mensaje no sale sin ella
+      const este = archivo, jpg = await aJpeg(f).catch(() => null);
+      if (archivo !== este) return;                                            // la quitó o eligió otra
+      if (!jpg) { poner(null); return avisar('No se pudo convertir la foto HEIC. Mándala como JPG.'); }
+      f = jpg;
+    }
     if (f.size > MAX_ARCHIVO) return avisar('El archivo supera 25 MB.');
     avisar(''); poner({ nombre: f.name, avance: 0 });
     const x = subida = new XMLHttpRequest();                                   // fetch no dice cuánto lleva

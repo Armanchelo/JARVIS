@@ -35,6 +35,9 @@ with app.closing(app.db()) as con:
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
 
+JPG = b"\xff\xd8\xff" + b"foto"
+
+
 def en_zip(**partes) -> bytes:
     salida = io.BytesIO()
     with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as z:
@@ -114,6 +117,7 @@ async def copias(web, sube, lee):
 
     # Lo que no cuadra no crea nada, ni deja restos.
     await sube("nota.pdf", antes.setdefault("nota.pdf", b"%PDF"))
+    await sube("foto.jpg", antes.setdefault("foto.jpg", JPG))
     hay = sorted(x.name for x in app.COPIAS_DIR.iterdir())
     for archivo, pedido, aviso in (
             ("windows.csv", {"cambios": [cambia("nada", "x")]}, "No se encontró"),
@@ -128,7 +132,7 @@ async def copias(web, sube, lee):
             ("libro.xlsx", {"celdas": [celda("A2", 1850)]}, "tiene una fecha, 2026-12-30"),
             ("libro.xlsx", {"cambios": [cambia("5", "6")]}, "use `celdas`"),
             ("libro.xlsx", {"contenido": "x"}, "solo se pueden cambiar celdas"),
-            ("nota.pdf", {"contenido": "x"}, "PDF"), ("../secreto.txt", {"contenido": "x"}, "No existe")):
+            ("nota.pdf", {"contenido": "x"}, "PDF"), ("foto.jpg", {"contenido": "x"}, "foto"), ("../secreto.txt", {"contenido": "x"}, "No existe")):
         r = await copia(archivo, **pedido)
         assert r.status_code >= 400 and aviso in r.json()["detail"], (archivo, pedido, r.text)
     assert sorted(x.name for x in app.COPIAS_DIR.iterdir()) == hay and not [x for x in hay if x.startswith(".")]
@@ -240,15 +244,34 @@ async def main():
             assert "demasiada memoria" in (await lee("pesado.docx")).text
             assert (await web.get("/api/salud")).json() == {"ok": True}
 
+        # Fotos: el tipo lo dicen los bytes y no el nombre, y con tope propio.
+        r = (await lee("foto.jpg")).json()
+        assert r["imagenes"] == ["data:image/jpeg;base64,/9j/Zm90bw=="] and "imagen 1" in r["texto"] and r["siguiente"] is None, r
+        await sube("falsa.png", b"<svg onload=1>")
+        await sube("enorme.jpg", JPG + b"0" * extract.MAX_FOTO)
+        assert "No es una imagen" in (await lee("falsa.png")).text and "10 MB" in (await lee("enorme.jpg")).text
+
         if shutil.which(os.environ.get("PDFTOTEXT", "pdftotext")):
             await sube("dos.pdf", pdf("Hola mundo", ""))
             t = (await lee("dos.pdf")).json()
-            assert t["partes"] == 2 and "[página 1]" in t["texto"] and "Hola mundo" in t["texto"] and "sin texto" in t["texto"], t
+            assert t["partes"] == 2 and "[página 1]" in t["texto"] and "Hola mundo" in t["texto"] and "[página 2]" in t["texto"], t
             await sube("grande.pdf", pdf(*["palabra " * 20] * 500))
             t = (await lee("grande.pdf", 500)).json()
             assert t["partes"] == 500 and t["siguiente"] is None, t
-            await sube("escaneado.pdf", pdf(""))
-            assert "escaneado" in (await lee("escaneado.pdf")).json()["detail"]
+            # Escaneado: cinco páginas por lectura, y sigue donde se quedó. Sin pdftoppm lo dice y lee lo demás.
+            await sube("escaneado.pdf", pdf("", "", "x" * 60, "", "", "", ""))
+            if shutil.which(os.environ.get("PDFTOPPM", "pdftoppm")):
+                t = (await lee("escaneado.pdf")).json()
+                assert len(t["imagenes"]) == 4 and t["siguiente"] == 6 and "[página 4]\n(se ve en la imagen 3)" in t["texto"], t["texto"]
+                assert all(x.startswith("data:image/jpeg;base64,") for x in t["imagenes"])
+                t = (await lee("escaneado.pdf", 6)).json()
+                assert len(t["imagenes"]) == 2 and t["siguiente"] is None, t["texto"]
+            else:
+                print("aviso: falta pdftoppm, los escaneos no se probaron")
+            antes, os.environ["PDFTOPPM"] = os.environ.get("PDFTOPPM"), "no-existe"
+            t = (await lee("escaneado.pdf")).json()
+            assert t["imagenes"] == [] and "NO se leyó: falta" in t["texto"] and "x" * 60 in t["texto"], t
+            os.environ.pop("PDFTOPPM") if antes is None else os.environ.update(PDFTOPPM=antes)
         else:
             print("aviso: falta pdftotext, los PDF no se probaron")
 
@@ -289,6 +312,20 @@ async def main():
     assert tools.CON_ARCHIVO_LEIDO < {d["name"] for d in tools.DEFINICIONES}
     # Otra plática sigue normal.
     assert not app.con_archivos(8) and (await tools.ejecutar("agregar_pendiente", '{"texto": "bueno"}', platica=8))[1]
+
+    # Una foto llega como imagen, no como texto, y pone el mismo candado antes de que el modelo la vea.
+    pedidos.clear()
+
+    def ve_foto(peticion):
+        pedidos.append(json.loads(peticion.content))
+        assert len(pedidos) == 1 or app.con_archivos(9)
+        return httpx.Response(200, json={"output": [{"type": "function_call", "call_id": "a", "name": "leer_archivo",
+            "arguments": '{"archivo": "foto.jpg"}'}] if len(pedidos) == 1 else [{"type": "message", "content": [{"type": "output_text", "text": "Veo."}]}]})
+    app.client = httpx.AsyncClient(transport=httpx.MockTransport(ve_foto))
+    assert (await app.platicar(app.Platica(mensajes=[pregunta], platica=9)))["con_archivos"]
+    texto, imagen = pedidos[1]["input"][-1]["output"]
+    assert imagen == {"type": "input_image", "image_url": "data:image/jpeg;base64,/9j/Zm90bw=="} and "base64" not in texto["text"]
+    app.client = httpx.AsyncClient(transport=httpx.MockTransport(modelo))
 
     # El resumen no ve lo que contestó sobre el archivo.
     pedidos.clear()

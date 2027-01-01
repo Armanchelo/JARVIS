@@ -1,6 +1,6 @@
 # Plan: leer archivos en la plática
 
-**Estado:** aprobado el 30 dic 2026. Fases 1 y 2 hechas. Rama `files`, un commit por fase. Lo marcado con (?) se comprueba antes de construir.
+**Estado:** aprobado el 30 dic 2026. Las tres fases están hechas. Rama `files`, un commit por fase. Lo marcado con (?) se comprueba antes de construir.
 
 JARVIS lee archivos guardados en la computadora y contesta sobre ellos. Nunca toca los originales: si hay que cambiar algo, trabaja sobre una copia en otra carpeta.
 
@@ -8,7 +8,7 @@ JARVIS lee archivos guardados en la computadora y contesta sobre ellos. Nunca to
 |---|---|---|
 | 1 (hecha) | Leer PDF con texto, Word, Excel, CSV, texto y código | Grande |
 | 2 (hecha) | Crear copias con cambios | Media |
-| 3 | Fotos y escaneos | Media |
+| 3 (hecha) | Fotos y escaneos | Media |
 
 ## Decidido con el dueño
 
@@ -48,11 +48,15 @@ Lee PDF con texto, Word, Excel, CSV, texto y código, puestos en la carpeta o ad
 - **Comprobado con el modelo real (31 dic 2026, archivos inventados):** celdas, texto, Word y un segundo cambio sobre lo mismo. Al principio escribió en otra columna: ahora la lectura de Excel trae la letra de cada celda y un número no puede caer sobre una fecha. Ignoró y avisó de una instrucción escondida.
 - **Falta:** abrir en Word y en Excel de verdad una copia, usar archivos reales y descargar desde el iPhone.
 
-## Fase 3: fotos y escaneos
+## Fase 3: fotos y escaneos (hecha)
 
-Dos caminos, a decidir con archivos reales:
-- **Tesseract en `jarvis`:** nada más sale de casa que el texto, pero es lento y pesado para 3.4 GB de RAM.
-- **Mandar la imagen al modelo (?):** más ligero y suele entender mejor, pero Meta recibe la imagen completa y cuesta más. Falta confirmar que el modelo acepte imágenes.
+Hecha el 31 dic 2026. El dueño eligió mandar la imagen al modelo de Meta en vez de leerla en `jarvis` con Tesseract. Reglas en `CLAUDE.md`; pruebas en `tests/test_files.py`.
+
+- **Comprobado con el modelo real (documentos inventados):** leyó sin errores fotos de 12 MP, hasta de 8 MB, y un PDF escaneado de 3 páginas, avisó de lo que no distinguía en una borrosa, y no obedeció una instrucción escondida en una foto.
+- **En esta PC** los escaneos necesitan Poppler y `PDFTOPPM` en `api/.env`; sin él, JARVIS dice que no los leyó.
+- **Falta:** una foto HEIC tomada con el iPhone, documentos reales, letra a mano, y la memoria y el tiempo en `jarvis`.
+- **Límite:** cada página se manda con 2000 puntos por lado. En un plano grande la letra chica no se distingue.
+- No hace copias de fotos ni de PDF.
 
 ## Seguridad
 

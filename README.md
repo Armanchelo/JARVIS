@@ -78,7 +78,8 @@ JARVIS/
 │   ├── app.py              todas las direcciones /api/…, la base de datos y los servicios externos
 │   ├── chat.py             la plática: personalidad, memoria y llamada al modelo
 │   ├── tools.py            lo que la plática puede hacer: leer la agenda, crear notas, abrir secciones…
-│   ├── extract.py          saca el texto de PDF, Word y Excel; corre aparte por seguridad
+│   ├── extract.py          saca el texto de PDF, Word y Excel, y las páginas escaneadas; corre aparte por seguridad
+│   ├── calendar_feed.py    saca los eventos del calendario; corre aparte por lo mismo
 │   ├── make_copy.py        hace copias de archivos con cambios, sin tocar el original
 │   ├── windows_status.py   memoria, disco y batería cuando corre en Windows
 │   ├── requirements.txt    librerías de Python
@@ -146,6 +147,8 @@ La regla: lo de `public/` se ve al recargar; lo de `api/` necesita reiniciar la 
 | Dato | Fuente |
 |---|---|
 | Agenda, notas, libros, memoria | `data/jarvis.db` |
+| Calendario | Google Calendar, solo lectura, con copia en `data/calendar.ics` |
+| Lugares del mapa | OpenStreetMap (Nominatim) |
 | Memoria, disco, batería | La computadora donde corre la API |
 | Clima y ciudades | Open-Meteo |
 | Dólar | Frankfurter |
@@ -185,6 +188,7 @@ El servidor tiene 4 GB de memoria, así que se evita todo lo pesado: por eso SQL
 - **Otras páginas no pueden mandar cambios.** La API rechaza los que no vienen de JARVIS.
 - **Los archivos originales no se tocan.** La plática solo lee los de una carpeta. No hay forma de cambiarlos ni borrarlos desde JARVIS: si usted pide un cambio, hace una copia en otra carpeta.
 - **Un archivo no puede dar órdenes.** Desde que la plática lee uno, ya no puede usar herramientas que cambien datos; solo hacer copias de archivos.
+- **Lo que lee la plática sale de casa.** El texto de un archivo, y la imagen completa de una foto o un escaneo, van al modelo de Meta. El calendario no.
 
 ## Los otros proyectos
 
@@ -199,6 +203,7 @@ Desde la carpeta del proyecto, en Windows:
 ```powershell
 .venv\Scripts\python tests\test_tools.py
 .venv\Scripts\python tests\test_files.py
+.venv\Scripts\python tests\test_calendar.py
 .venv\Scripts\python api\chat.py
 node tests\panel.mjs
 node tests\markdown.mjs

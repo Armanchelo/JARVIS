@@ -46,6 +46,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+import calendar_feed
 import chat  # también carga api/.env
 import extract
 import make_copy
@@ -709,7 +710,7 @@ async def subir_archivo(nombre: str, request: Request) -> dict:
     nombre = unicodedata.normalize("NFC", re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*«»]', "_", nombre)).strip(" .")
     tallo, tipo = Path(nombre).stem[:100].rstrip(" ."), Path(nombre).suffix.lower()
     if not tallo or tipo not in extract.LECTORES:
-        raise HTTPException(415, "Ese tipo de archivo no se puede leer. Sirven PDF, Word (.docx), Excel (.xlsx), CSV, "
+        raise HTTPException(415, "Ese tipo de archivo no se puede leer. Sirven PDF, fotos (JPG, PNG, WebP), Word (.docx), Excel (.xlsx), CSV, "
                                  "texto y código.")
     ARCHIVOS_DIR.mkdir(parents=True, exist_ok=True)
     recibido = ARCHIVOS_DIR / f".{uuid.uuid4().hex}"
@@ -781,8 +782,8 @@ def crear_copia(c: Copia) -> dict:
     if sum(x is not None for x in (c.cambios, c.celdas, c.contenido)) != 1:
         raise HTTPException(422, "Mande cambios, celdas o contenido: solo uno de los tres.")
     original = _legible(c.archivo)
-    if original.suffix.lower() == ".pdf":
-        raise HTTPException(415, "De un PDF no se pueden hacer copias con cambios.")
+    if original.suffix.lower() in (".pdf", *extract.FOTOS):
+        raise HTTPException(415, "De un PDF o una foto no se pueden hacer copias con cambios.")
     COPIAS_DIR.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(COPIAS_DIR).free < 2 * 1024 ** 3:  # los datos de JARVIS están en el mismo disco
         raise HTTPException(507, "Queda menos de 2 GB libres en el disco.")
@@ -935,6 +936,56 @@ def cambiar_modo(id_: Literal["mayordomo", "al-grano", "critico"]) -> list[dict]
 
 # Lo que la plática puede hacer con cada tema. Lo aplica tools.py; las páginas usan las mismas rutas sin límite.
 NIVELES_PERMISO = ("Nada", "Solo leer", "Leer y cambiar")
+CALENDARIO_CADA, CALENDARIO_MAX = 10 * 60, 10 * 1024 * 1024
+_calendario = {"intento": -1e9, "tarea": None, "falla": False, "leido": None, "eventos": []}
+
+
+async def _leer_calendario(archivo: Path) -> None:
+    leido, hoy = datetime.fromtimestamp(archivo.stat().st_mtime).isoformat(timespec="minutes"), date.today()
+    r = await asyncio.to_thread(_aparte, calendar_feed.__file__, archivo, hoy, hoy + timedelta(days=31))
+    _calendario.update(eventos=r["eventos"], leido=leido)
+
+
+async def _actualizar_calendario(url: str, copia: Path) -> None:
+    """Baja el calendario y cambia la copia solo si se pudo leer. La dirección es secreta: no debe salir en ningún error."""
+    nuevo = copia.with_suffix(".tmp")
+    try:
+        if not _calendario["leido"] and copia.exists():
+            await _leer_calendario(copia)
+        if not url.startswith("https://"):
+            raise ValueError("CALENDAR_URL debe empezar con https://")
+        datos = bytearray()
+        async with client.stream("GET", url) as r:
+            if r.status_code != 200:
+                raise ValueError(f"respondió {r.status_code}")
+            async for trozo in r.aiter_bytes():
+                datos += trozo
+                if len(datos) > CALENDARIO_MAX:
+                    raise ValueError("pesa más de 10 MB")
+        if b"BEGIN:VCALENDAR" not in datos[:100] or b"END:VCALENDAR" not in datos[-100:]:
+            raise ValueError("no mandó un calendario completo")
+        nuevo.write_bytes(datos)
+        await _leer_calendario(nuevo)
+        nuevo.replace(copia)
+        _calendario["falla"] = False
+    except (httpx.HTTPError, httpx.InvalidURL, HTTPException, OSError, ValueError) as e:
+        print(f"No se pudo leer el calendario: {e if type(e) is ValueError else type(e).__name__}", flush=True)
+        _calendario["falla"] = True
+
+
+@app.get("/api/calendario")
+async def calendario() -> dict:
+    """Los eventos de hoy y los 30 días que siguen. Sin internet, los de la última copia; `leido` dice de cuándo es."""
+    url = os.environ.get("CALENDAR_URL")
+    if url:
+        tarea = _calendario["tarea"]
+        if (not tarea or tarea.done()) and time.monotonic() - _calendario["intento"] > (60 if _calendario["falla"] else CALENDARIO_CADA):
+            _calendario["intento"] = time.monotonic()
+            tarea = _calendario["tarea"] = asyncio.create_task(_actualizar_calendario(url, DB_PATH.parent / "calendar.ics"))
+        await asyncio.wait({tarea}, timeout=1.5)  # si tarda, se contesta con lo que hay y lo nuevo sale en la siguiente
+    return {"configurado": bool(url), **{k: _calendario[k] for k in ("leido", "falla", "eventos")}}
+
+
 TEMAS = {  # nombre, nivel más alto que admite (y con el que inicia), qué abarca
     "agenda": ("Agenda", 2, "Pendientes y recordatorios."),
     "notas": ("Notas", 2, "Las notas de la portada."),

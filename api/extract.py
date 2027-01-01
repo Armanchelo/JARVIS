@@ -5,6 +5,7 @@ leído el archivo completo. Va en otro proceso porque un archivo mal hecho puede
 o no terminar: así solo se pierde la lectura y no la API. Nunca ejecuta macros ni recalcula fórmulas.
 """
 
+import base64
 import json
 import os
 import subprocess
@@ -19,12 +20,27 @@ MEMORIA = 200 * 1024 * 1024  # la API tiene 300 MB en total y ella usa unos 60
 MAX_DESCOMPRIMIDO = 150 * 1024 * 1024
 POR_PARTE = 6000  # caracteres
 POR_LECTURA = 30000
+MAX_FOTO = 10 * 1024 * 1024  # en la API se copia varias veces
+POCO_TEXTO = 50  # letras; con menos, la página se manda también como imagen: suele ser un sello sobre un escaneo
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 ALTERNATIVO = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"  # repite el mismo texto
 
 
 class NoSePuede(Exception):
     """El texto ya es apto para mostrarse."""
+
+
+class Imagen(str):
+    """Un trozo que además se ve. `ver` da su dirección «data:»: así solo se prepara si de verdad se va a mandar."""
+    ver = None
+
+
+def _data(datos: bytes) -> str:
+    tipo = ("jpeg" if datos.startswith(b"\xff\xd8\xff") else "png" if datos.startswith(b"\x89PNG\r\n\x1a\n")
+            else "webp" if datos[:4] == b"RIFF" and datos[8:12] == b"WEBP" else None)
+    if not tipo:
+        raise NoSePuede("No es una imagen JPG, PNG o WebP, aunque su nombre lo diga.")
+    return f"data:image/{tipo};base64,{base64.b64encode(datos).decode()}"
 
 
 def trozos(texto: str, largo: int = POR_PARTE):
@@ -64,12 +80,38 @@ def pdf(ruta: Path):
     paginas = r.stdout.decode("utf-8", "replace").replace("\r\n", "\n").split("\f")
     if not paginas[-1].strip():
         paginas.pop()  # cada página termina con un salto
-    if not any(p.strip() for p in paginas):
-        raise NoSePuede("El PDF no trae texto: está escaneado o son imágenes. Todavía no se pueden leer.")
     for n, pagina in enumerate(paginas, 1):
-        partes = list(trozos(pagina.strip("\n") if pagina.strip() else "(sin texto: puede ser una imagen, y no se leyó)"))
+        if len("".join(pagina.split())) < POCO_TEXTO:
+            x = Imagen(pagina.strip())
+            x.ver = lambda n=n: _pagina(ruta, n)
+            yield f"página {n}", x
+            continue
+        partes = list(trozos(pagina.strip("\n")))
         for i, trozo in enumerate(partes, 1):
             yield f"página {n}" + (f", trozo {i} de {len(partes)}" if len(partes) > 1 else ""), trozo
+
+
+# shortcut: 2000 puntos por lado bastan para una hoja carta u oficio; un plano grande pediría mandarlo por pedazos.
+def _pagina(ruta: Path, n: int) -> str:
+    try:
+        r = subprocess.run([os.environ.get("PDFTOPPM", "pdftoppm"), "-f", str(n), "-l", str(n), "-singlefile", "-jpeg",
+                            "-scale-to", "2000", str(ruta)], capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
+    except subprocess.TimeoutExpired:
+        raise NoSePuede("tardó demasiado en convertirse en imagen")
+    except FileNotFoundError:
+        raise NoSePuede("falta el programa pdftoppm en este equipo")
+    if r.returncode or not r.stdout:
+        raise NoSePuede("no se pudo convertir en imagen")
+    return _data(r.stdout)
+
+
+def foto(ruta: Path):
+    if ruta.stat().st_size > MAX_FOTO:
+        raise NoSePuede("La foto supera 10 MB.")
+    datos = _data(ruta.read_bytes())
+    x = Imagen()
+    x.ver = lambda: datos
+    yield "foto", x
 
 
 # --------------------------------------------------------------- Word y Excel
@@ -183,30 +225,41 @@ def plano(ruta: Path):
     yield from por_renglones(enumerate(texto.splitlines(), 1), "renglones")
 
 
-LECTORES = {".pdf": pdf, ".docx": docx, ".xlsx": xlsx} | dict.fromkeys(
+FOTOS = (".jpg", ".jpeg", ".png", ".webp")
+LECTORES = {".pdf": pdf, ".docx": docx, ".xlsx": xlsx} | dict.fromkeys(FOTOS, foto) | dict.fromkeys(
     ".txt .md .csv .tsv .log .json .geojson .xml .kml .gpx .html .css .js .mjs .ts .py .sql .sh .bat .ps1 .c .cpp .h "
     ".hpp .ino .java .cs .ini .toml .yaml .yml".split(), plano)
 
 
 # shortcut: cada lectura vuelve a recorrer el archivo; si los libros enormes (60 mil filas o más) tardan, guardar las partes.
 def leer(ruta: Path, desde: int = 1) -> dict:
-    """Desde la parte `desde`, todas las que quepan. `siguiente` es null si ya no falta nada."""
-    texto, largo, leidas, total = [], 0, [], 0
+    """Desde la parte `desde`, todas las que quepan. `siguiente` es null si ya no falta nada.
+
+    `imagenes`: lo escaneado, en el orden en que lo nombra el texto.
+    """
+    texto, largo, leidas, total, imagenes = [], 0, [], 0, []
     lleno = False
     for total, (rotulo, trozo) in enumerate(LECTORES[ruta.suffix.lower()](ruta), 1):
         if total < desde or lleno:
             continue
-        if texto and largo + len(trozo) > POR_LECTURA:
+        peso = POR_PARTE if isinstance(trozo, Imagen) else len(trozo)  # una imagen cuesta como una parte: caben 5
+        if texto and largo + peso > POR_LECTURA:
             lleno = True
             continue
+        if isinstance(trozo, Imagen):
+            try:
+                imagenes.append(trozo.ver())
+                trozo = f"{trozo}\n(se ve en la imagen {len(imagenes)})".strip()
+            except NoSePuede as e:
+                trozo = f"{trozo}\n(es una imagen y NO se leyó: {e})".strip()
         texto.append(f"[{rotulo}]\n{trozo}")
-        largo += len(trozo)
+        largo += peso
         leidas.append(rotulo)
     if not leidas:
         raise NoSePuede(f"El archivo solo tiene {total} partes.")
     ultima = desde + len(leidas) - 1
     return {"partes": total, "desde": desde, "hasta": ultima, "siguiente": ultima + 1 if ultima < total else None,
-            "leido": leidas[0] if len(leidas) == 1 else f"{leidas[0]} — {leidas[-1]}", "texto": "\n\n".join(texto)}
+            "leido": leidas[0] if len(leidas) == 1 else f"{leidas[0]} — {leidas[-1]}", "texto": "\n\n".join(texto), "imagenes": imagenes}
 
 
 def correr(trabajo) -> None:

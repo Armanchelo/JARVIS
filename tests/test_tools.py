@@ -164,11 +164,25 @@ async def main():
     inegi.append('<?xml version="1.0" encoding="ISO-8859-1"?><C><Layer><Title>Todo</Title><Layer><Name>c206</Name><Title>Curvas ñ</Title></Layer></Layer></C>')
     r, _ = await ejecutar("consultar", '{"que": "capas_armaps"}')
     assert r["capas"]["mdm61-c206"] == "Curvas ñ" and len(r["capas"]) == 3 and "falta" not in r
-    r, a = await ejecutar("abrir_capas", '{"capas": ["vias", "mdm61-c206"]}')
+    r, a = await ejecutar("abrir_mapa", '{"capas": ["vias", "mdm61-c206"]}')
     assert a["ruta"] == "/shparro/#tool=armaps&layers=vias,mdm61-c206" and a["texto"] == "ArMAPS con Carreteras, Curvas ñ", r
     for malas in ('["nada"]', "[]", '"vias"', str(["vias"] * 7).replace("'", '"')):
-        r, a = await ejecutar("abrir_capas", f'{{"capas": {malas}}}')
+        r, a = await ejecutar("abrir_mapa", f'{{"capas": {malas}}}')
         assert "error" in r and a is None, malas
+    # Un lugar: el botón dice cuál se encontró, y el recuadro va en el orden de ArMAPS (sur, oeste, norte, este).
+    cliente, lugares = app.client, [{"display_name": "Hidalgo del Parral, Chihuahua, 33834, México", "boundingbox": ["26.8", "27.3", "-105.9", "-105.3"]},
+                                    {"display_name": "Parral, Juárez, Chihuahua, México", "boundingbox": ["31", "32", "-107", "-106"]}]
+    app.client = httpx.AsyncClient(transport=httpx.MockTransport(lambda p: httpx.Response(200, json=lugares)))
+    r, a = await ejecutar("abrir_mapa", '{"lugar": "Parral", "capas": ["vias"]}')
+    assert a["ruta"] == "/shparro/#tool=armaps&view=26.80000,-105.90000,27.30000,-105.30000&layers=vias", a
+    assert a["texto"] == "ArMAPS en Hidalgo del Parral, Chihuahua con Carreteras" and r["otros_lugares_parecidos"] == ["Parral, Juárez, Chihuahua"]
+    lugares.clear()
+    r, a = await ejecutar("abrir_mapa", '{"lugar": "Nada"}')
+    assert "No encontré" in r["error"] and a is None
+    app.client = httpx.AsyncClient(transport=httpx.MockTransport(lambda p: httpx.Response(503)))
+    r, a = await ejecutar("abrir_mapa", '{"lugar": "Parral"}')
+    assert "no responde" in r["error"] and a is None
+    app.client = cliente
     app.mdm61_capacidades = capacidades
 
     (tools.SHPARRO.parent / "docs").mkdir()
