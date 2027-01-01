@@ -374,13 +374,16 @@ async def agregar_variable(nombre: str, valor: float | None = None, unidad: str 
 
 
 async def proponer_cambio_variable(variable: str, valor: float | None = None, punto: str | None = None, nuevo: dict | None = None,
-                                   nombre: str | None = None) -> tuple:
+                                   tipo_altura: str | None = None, nombre: str | None = None) -> tuple:
     v, cuerpo, cambios = await _variable(variable), {}, []
     if valor is not None:
         if v["type"] != "number":
             raise ErrorHerramienta("Esa variable no es un número. Para un punto use `punto` y `nuevo`.")
         unidad = v["data"]["unit"]
-        cambios.append(f"{v['data']['value']:,} {unidad} → {_numero(valor, 'el valor'):,} {unidad}")
+        que = ALTURAS.get(v["data"].get("quantity"))
+        if tipo_altura and tipo_altura != v["data"].get("quantity"):
+            raise ErrorHerramienta(f"Esa variable es {que or 'una medida, no una altura de ese tipo'}. NO SE HIZO: un tipo de altura no reemplaza a otro.")
+        cambios.append((f"{que}: " if que else "") + f"{v['data']['value']:,} {unidad} → {_numero(valor, 'el valor'):,} {unidad}")
         cuerpo = {"corrected": True, "data": v["data"] | {"value": valor}}
     if punto is not None:
         hallados = [p for p in v["data"]["points"] if p["name"] == punto] if v["type"] == "points" else []
@@ -393,9 +396,17 @@ async def proponer_cambio_variable(variable: str, valor: float | None = None, pu
                 despues[k] = _numero(nuevo[eje], eje)
                 cambios.append(f"{eje} de {punto}: {antes[k]:,} → {despues[k]:,}")
         if nuevo.get("altura") is not None:
-            viejas = antes.get("heights") or [{"value": None, "type": None}]
-            despues["heights"] = [viejas[0] | {"value": _numero(nuevo["altura"], "la altura")}, *viejas[1:]]
-            cambios.append(f"altura de {punto}: {'ninguna' if viejas[0]['value'] is None else format(viejas[0]['value'], ',')} → {nuevo['altura']:,} m")
+            viejas = antes.get("heights") or []
+            tipos = {h["type"] for h in viejas}
+            if tipo_altura is None and len(tipos) != 1:
+                raise ErrorHerramienta(f"{punto} trae {' y '.join(ALTURAS.get(t, 'una altura sin tipo') for t in tipos) or 'solo coordenadas'}. NO SE HIZO. "
+                                       "Pregunte de qué tipo es la altura nueva y mande `tipo_altura`.")
+            tipo = tipo_altura or tipos.pop()
+            vieja = next((h for h in viejas if h["type"] == tipo), None)
+            if not vieja:
+                raise ErrorHerramienta(f"{punto} no trae {ALTURAS.get(tipo, 'esa altura')}. NO SE HIZO.")
+            despues["heights"] = [h | {"value": _numero(nuevo["altura"], "la altura")} if h is vieja else h for h in viejas]
+            cambios.append(f"{ALTURAS.get(tipo, 'altura sin tipo')} de {punto}: {vieja['value']:,} → {nuevo['altura']:,} m")
         cuerpo = {"corrected": True, "data": v["data"] | {"points": [despues if p is antes else p for p in v["data"]["points"]]}}
     if nombre and nombre != v["name"]:
         cambios.append(f"nombre → «{nombre}»")
@@ -722,6 +733,7 @@ DEFINICIONES = [
          {"valor": {"type": "number", "description": "El nuevo, si es un número"}, "punto": {"type": "string", "description": "Nombre del punto por corregir"},
           "nuevo": {"type": "object", "additionalProperties": False, "description": "Lo que cambia de ese punto", "properties": {
               k: {"type": "number"} for k in ("norte", "este", "lat", "lon", "altura")}},
+          "tipo_altura": {"type": "string", "enum": list(ALTURAS), "description": "De cuál altura habla el usuario, si lo dijo. Si no, no lo suponga"},
           "nombre": {"type": "string", "description": "Nombre nuevo de la variable"}}),
     _def("consultar_lugar", "INEGI: municipio, localidad, uso de suelo y los 5 bancos de nivel más cercanos a un punto "
          "en México. De cada banco, navd88 es la altura oficial en metros: dé esa. Si es null, dé altura y aclare "
