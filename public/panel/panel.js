@@ -39,7 +39,7 @@ async function pedir(nombre, f) {                                              /
   $('#enlace').textContent = f.falla ? 'JARVIS no responde' : 'JARVIS en línea';
   $('#enlace').className = f.falla ? 'caido' : '';
   if (JSON.stringify([f.valor, f.falla]) === antes) return;
-  if (nombre === 'recordatorios' || nombre === 'alarmas') proximo();
+  if (nombre === 'recordatorios' || nombre === 'alarmas') { proximo(); window.tablet?.sincronizar?.(); }   // la app instalada puede ser anterior
   if (enRueda[actual].fuentes.includes(nombre)) refrescar();
 }
 
@@ -59,6 +59,7 @@ async function cambiar(nombre, metodo, ruta, que, objeto, cambio) {
     aviso = e instanceof TypeError || e.name === 'TimeoutError' ? `JARVIS no respondió al cambiar «${cual}». Puede que sí se haya hecho.` : `No se pudo cambiar «${cual}». ${e.message}`;
   }
   enviando.delete(ruta); f.cambiando--;
+  if (nombre === 'recordatorios') window.tablet?.sincronizar?.();
   pinta(); actualizar();
 }
 function proximo() {

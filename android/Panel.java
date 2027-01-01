@@ -39,6 +39,7 @@ public class Panel extends Activity {
     setContentView(raiz);
     crearWeb();
     cargar();
+    Avisos.arrancar(this);
   }
 
   private void crearWeb() {
@@ -54,6 +55,7 @@ public class Panel extends Activity {
     s.setAllowContentAccess(false);
     web.addJavascriptInterface(new Object() {   // solo nombres fijos: la página no puede pedir otra cosa
       @JavascriptInterface public void abrir(String cual) { runOnUiThread(() -> Panel.this.abrir(cual)); }
+      @JavascriptInterface public void sincronizar() { Avisos.pedir(Panel.this); }   // cambió una alarma: sin esperar al minuto
     }, "tablet");
     web.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !esJarvis(r.getUrl()); }
@@ -186,6 +188,12 @@ public class Panel extends Activity {
   @Override public void onBackPressed() {
     if (menu.getVisibility() != View.VISIBLE) verMenu("JARVIS", "Atrás regresa al panel.");
     else if (!fallo && web.getProgress() == 100) verPanel();
+  }
+
+  // Si algo tapó la pantalla de la alarma, al volver al panel regresa.
+  @Override protected void onResume() {
+    super.onResume();
+    if (!Avisos.visibles(this).isEmpty()) startService(new Intent(this, Timbre.class));
   }
 
   @Override protected void onDestroy() {

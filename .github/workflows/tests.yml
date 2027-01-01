@@ -33,6 +33,8 @@ jobs:
       - run: python tests/test_profile.py
       - run: python api/chat.py
       - run: python api/windows_status.py
+      - run: javac -encoding utf-8 -d clases android/Reglas.java tests/ReglasTest.java && java -cp clases mx.jarvis.panel.ReglasTest
+        shell: bash
       - run: node tests/markdown.mjs
       - run: node tests/search-request.mjs
       - run: node tests/commands.mjs

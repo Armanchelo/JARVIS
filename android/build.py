@@ -31,7 +31,7 @@ for i, res in enumerate((aqui / 'res', sale / 'res')):
 corre(bt / 'aapt2', 'link', '-I', jar, '--manifest', aqui / 'AndroidManifest.xml', '--java', sale, '--min-sdk-version', '25',
       '--target-sdk-version', '25', '--version-code', '1', '--version-name', '1', '-o', sale / 'base.apk', sale / '0.zip', sale / '1.zip')
 corre(jdk / 'bin/javac', '-encoding', 'utf-8', '-source', '8', '-target', '8', '-Xlint:-options', '-bootclasspath', jar,
-      '-cp', bt / 'core-lambda-stubs.jar', '-d', sale / 'clases', aqui / 'Panel.java', sale / 'mx/jarvis/panel/R.java')
+      '-cp', bt / 'core-lambda-stubs.jar', '-d', sale / 'clases', *aqui.glob('*.java'), sale / 'mx/jarvis/panel/R.java')
 java = jdk / 'bin/java'
 corre(java, '-cp', bt / 'lib/d8.jar', 'com.android.tools.r8.D8', '--min-api', '25', '--lib', jar, '--output', sale,
       *(sale / 'clases').rglob('*.class'))

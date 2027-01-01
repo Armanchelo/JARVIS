@@ -7,7 +7,7 @@
 | Fase | Resultado | Tamaño |
 |---|---|---|
 | 1 (hecha) | JARVIS las guarda; se piden en la plática y se ven en Agenda | Media |
-| 2 | La app de la tablet las copia y las hace sonar | Grande |
+| 2 (falta la tablet) | La app de la tablet las copia y las hace sonar | Grande |
 | 3 | Apagar o posponer desde cualquier equipo, y aviso si la tablet no está lista | Media |
 
 ## Reglas propuestas
@@ -32,7 +32,11 @@ Hecha el 1 ene 2027. Reglas en `CLAUDE.md`; prueba en `tests/test_alarms.py`. Un
 - Agenda › Alarmas: ver, agregar, cambiar y apagar. En el panel, el temporizador más próximo con su cuenta atrás.
 - Mientras no exista la fase 2, JARVIS dice que la guardó pero que todavía no suena.
 
-## Fase 2: sonar en la tablet
+## Fase 2: sonar en la tablet (escrita, falta probarla en la tablet)
+
+Escrita el 1 ene 2027. Reglas en `android/Reglas.java`, con su prueba en `tests/ReglasTest.java`. En un Android 7.1 emulado, sin gráficos ni sonido: sonó a 1 o 2 segundos de su hora, con la pantalla apagada y sin JARVIS; Atrás no la calla; «Apagar» y «Quitar» sirven; lo cancelado en JARVIS desaparece. Si la tablet enciende hasta 30 minutos tarde, suena; después, queda como perdida. El volumen es el de «Alarma» de Android, con un mínimo de un tercio.
+
+Falta en la tablet: oírla, su batería, y los textos de «todavía no suenan», que se cambian al comprobarla.
 
 - La app pide la lista cada minuto, también en reposo, y al momento si se creó en la propia tablet. La guarda y la programa en el reloj de Android (`AlarmManager.setAlarmClock`), que despierta la pantalla.
 - Una alarma creada en otro equipo puede tardar hasta un minuto en llegar: un temporizador de menos de 2 minutos solo es confiable si se pide en la tablet.
