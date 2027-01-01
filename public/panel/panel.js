@@ -1,6 +1,6 @@
 // Panel de pared: una rueda de herramientas con datos de JARVIS. Plan: docs/plan-panel.md
 
-import { CLIMA, api, cuandoTexto, duracion, enRed, faltan, fmtHora, gb, h, haceTexto, lugarSismo, usoCpu } from '../assets/common.js';
+import { CLIMA, api, cuandoTexto, diaDe, duracion, enRed, faltan, faltanEventos, fechaDe, fmtHora, gb, h, haceTexto, horaDe, lugarSismo, usoCpu } from '../assets/common.js';
 import { crearPlatica } from './chat.js';
 import { MAX, MIN, faseLuna, hacia, revisarAjustes, sectorEn, siguiente, temporizador, vuelta } from './logic.js';
 
@@ -11,7 +11,7 @@ const icono = trazos => `<svg class="icono" viewBox="0 0 24 24" aria-hidden="tru
 // ---------------------------------------------------------------- Datos
 // `cada` va en segundos; las de `aLaVista` solo se piden mientras se ve un sector que las usa.
 const fuentes = {
-  info: { cada: 900 }, pendientes: { cada: 60 }, recordatorios: { cada: 60 }, alarmas: { cada: 60 }, notas: { cada: 60, aLaVista: true },
+  info: { cada: 900 }, pendientes: { cada: 60 }, recordatorios: { cada: 60 }, alarmas: { cada: 60 }, calendario: { cada: 300, valor: null }, notas: { cada: 60, aLaVista: true },
   luz: { cada: 10, aLaVista: true }, sistema: { cada: 10, aLaVista: true },
 };
 const REINTENTO = 15;
@@ -102,6 +102,17 @@ function arcoSol(sale, mete) {                                                 /
     <g fill="#e2f4ff" font-size="26" font-weight="600" text-anchor="middle"><text x="76" y="170">${hm(sale)}</text><text x="356" y="170">${hm(mete)}</text></g></svg>` });
 }
 
+/** El calendario completo, solo para leer: no se marca como las tareas. */
+function eventos(c, ahora) {
+  const hoy = fechaDe(ahora);
+  return !c ? [] : [c.configurado && c.falla && nota(c.leido ? `Calendario de ${haceTexto(c.leido)}: no se pudo actualizar.` : 'No se pudo leer el calendario.'),
+    ...faltanEventos(c, ahora).map(e => {
+      const sigue = e.inicio.slice(0, 10) < hoy, unDia = e.inicio.slice(0, 10) === e.fin.slice(0, 10);
+      const cuando = sigue ? `Hasta: ${diaDe(e.fin)}` : diaDe(e.inicio) + (unDia ? '' : ` a ${diaDe(e.fin)}`);
+      return h('div', { class: 'renglon' }, h('span', {}, e.titulo, h('small', {}, [cuando, e.lugar].filter(Boolean).join(' · '))), h('span', { class: 'dato' }, e.todo_el_dia ? 'Todo el día' : sigue ? 'En curso' : horaDe(e.inicio)));
+    })].filter(Boolean);
+}
+
 const APPS = [
   ['navegador', 'Navegador', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/>'],
   ['ajustes', 'Ajustes de la tablet', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>'],
@@ -117,7 +128,7 @@ const SECTORES = [
         onclick() { const l = dato('luz'); cambiar('luz', 'PUT', '/luz', 'Luz del escritorio', l, { encendida: !l.encendida }); },
         innerHTML: `${icono('<path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0v1h-7z"/>')}<span>Luz del escritorio: ${dato('luz').encendida ? 'encendida' : 'apagada'}</span>` }),
       nota('Aquí irán apareciendo los demás aparatos conforme los conecte.')] },
-  { id: 'agenda', nombre: 'Agenda', fuentes: ['pendientes', 'recordatorios'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>',
+  { id: 'agenda', nombre: 'Agenda', fuentes: ['pendientes', 'recordatorios', 'calendario'], icono: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15l2 2 5-4"/>',
     centro() { const n = dato('pendientes').filter(p => !p.hecho).length; return [n, n === 1 ? 'pendiente' : 'pendientes']; },
     panel() {
       const ahora = new Date(), visibles = nombre => dato(nombre).filter(t => !t.hecho || recien.has(`/${nombre}/${t.id}`)), filas = [
@@ -125,7 +136,7 @@ const SECTORES = [
           const vencido = !r.hecho && new Date(r.cuando) < ahora;
           return tarea('recordatorios', r, (vencido ? 'Venció: ' : '') + cuandoTexto(r.cuando), vencido ? 'vencido' : '');
         }),
-        ...visibles('pendientes').sort((a, b) => b.id - a.id).map(p => tarea('pendientes', p))];
+        ...visibles('pendientes').sort((a, b) => b.id - a.id).map(p => tarea('pendientes', p)), ...eventos(dato('calendario'), ahora)];
       return filas.length ? filas : [nota('Todo al día.')];
     } },
   { id: 'platica', nombre: 'Plática', fuentes: [], icono: '<path d="M4 4h16v12H11l-5 4v-4H4zM8 9h8M8 12h5"/>',

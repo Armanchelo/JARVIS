@@ -52,7 +52,7 @@ export function crearPermisos(alCambiar) {
     grupos = lista.map(t => t.niveles.map((n, k) => opcion(`permiso-${t.id}`, k, n, () => mandar(`/platica/permisos/${t.id}`, { nivel: k }))));
     nodo.append(vacio('Lo que JARVIS puede hacer en la plática, en todos sus equipos. Él no puede cambiarlo.'), falla,
       ...lista.map((t, k) => h('fieldset', { class: 'niveles' }, h('legend', {}, t.nombre), h('div', {}, grupos[k].map(o => o.nodo)), h('p', { class: 'ejemplo' }, t.abarca))),
-      vacio('Después de leer un archivo, esa plática solo consulta, sin importar lo que elija aquí.'));
+      vacio('Después de leer un archivo o el calendario, esa plática solo consulta, sin importar lo que elija aquí.'));
   }
   return { nodo, pon(lista) {
     if (ocupado()) return;
