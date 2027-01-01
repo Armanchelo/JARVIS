@@ -48,7 +48,8 @@ export function crearPlatica({ pinta, cambio, enReposo, llevar = () => false, te
   function pintar() {
     lista.replaceChildren(...mensajes.map(m => m.role === 'user' ? h('li', { class: 'mio' }, m.content, m.archivo && h('small', { class: 'adjunto' }, m.archivo))
       : h('li', { class: 'suyo' }, markdown(m.content, !m.con_archivos), fuentes(m), acciones(m))));
-    if (!mensajes.length) lista.append(h('li', { class: 'nota' }, micro ? textos.vaciaVoz : textos.vacia));
+    const nota = micro ? textos.vaciaVoz : textos.vacia;                       // la portada no trae: la barra ya lo dice
+    if (!mensajes.length && nota) lista.append(h('li', { class: 'nota' }, nota));
     if (esperando) lista.append(h('li', { class: 'nota' }, esperando));
     terminar.hidden = !mensajes.length || !!esperando;
     barra(); alUltimo(); pinta();

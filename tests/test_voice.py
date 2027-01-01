@@ -77,6 +77,11 @@ async def main() -> None:
                 ("Debe $2.5 millones y US$1.", "Debe 2 punto 5 millones de pesos y un dólar."),
                 ("Está a 3.5 km, a 1,250 m y a 0.05 de error. 12.", "Está a 3 punto 5 km, a 1250 m y a 0 punto 0 5 de error. 12."),
                 ("A las 10:30 a.m. o a las 7:00 p. m. Abra SHParro.", "A las 10:30 a eme o a las 7:00 pe eme. Abra Shaparro."),
+                ("En México, mexicanos de Oaxaca y mexiquenses. El mexicano es de Mexicali.", "En Méjico, mejicanos de oajaca y mejiquenses. El mejicano es de mejicali."),
+                ("Tailscale ve a desktop-ci6j51e, iphone-13 y jarvis.", "Teilskeil ve a desktop ce, i, 6, jota, 5, 1, e, iphone-13 y Yarvis."),
+                ("Sismo M 4.2, carta 1:50,000, 6.1 GB y UTC-6.", "Sismo magnitud 4 punto 2, carta 1 a 50000, 6 punto 1 gigas y UTC menos 6."),
+                ("A 1,420 m s. n. m. La Ing. vio el No. 5 a las 11:30. No. 5 equipos.", "A 1420 metros sobre el nivel del mar La ingeniera vio el número 5 a las 11:30. No. 5 equipos."),
+                ("El cemento, el 2026-12-31 y una noche exacta.", "El cemento, el 2026-12-31 y una noche exacta."),
                 ("La IP es 127.0.0.1", "La IP es 127.0.0.1")):
                 assert app._como_se_dice(escrito) == dicho, app._como_se_dice(escrito)
             r = await c.post("/api/hablar", json={"texto": "Buenas noches, señor."})

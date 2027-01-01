@@ -537,8 +537,27 @@ async def transcribir(request: Request) -> dict:
 HABLA_URL = os.environ.get("SPEECH_URL", "http://127.0.0.1:8179")  # systemd/jarvis-speech.service
 
 
+# Lo que NeuTTS lee mal, escrito como suena. Se comprobó haciéndolo hablar y pasando el audio por Whisper.
+SE_DICE = [(re.compile(rf"\b(?:{escrito})", re.I), dicho) for escrito, dicho in (
+    # La x que suena como j o como s.
+    (r"m[eé]xico\b", "Méjico"), (r"mexi(?=c|q)", "meji"), (r"oaxa(?=c|q)", "oaja"), (r"texas\b", "Tejas"), (r"texan", "tejan"),
+    (r"xalap", "jalap"), (r"xim[eé]n", "Jimén"), (r"xavier\b", "Javier"), (r"xochi", "sochi"), (r"tlaxcal", "tlascal"), (r"taxco\b", "Tasco"),
+    # Nombres y palabras en inglés.
+    (r"tailscale\b", "Teilskeil"), (r"github\b", "Guitjab"), (r"gmail\b", "Jimeil"), (r"e-?mail", "imeil"), (r"python\b", "Paiton"),
+    (r"ethernet\b", "Íternet"), (r"bluetooth\b", "blutuz"), (r"whatsapp\b", "Guatsap"), (r"feed\b", "fid"),
+    # Siglas que se leen como palabra, y las que no.
+    (r"armaps\b", "Armaps"), (r"(auto|civil)cad\b", r"\1cad"), (r"tran-all\b", "Tran Ol"), (r"cem\b", "Cem"), (r"inegi\b", "Inegi"),
+    (r"noaa\b", "Noa"), (r"rinex\b", "rínex"), (r"lidar\b", "lídar"), (r"esp32\b", "e ese pe 32"), (r"dxf\b", "de equis efe"),
+    (r"kmz\b", "ca eme zeta"), (r"kp\b", "ca pe"), (r"wgs ?84\b", "doble u ge ese 84"), (r"navd ?88\b", "nav de 88"),
+    # Unidades y abreviaturas.
+    (r"mbps\b", "megabits por segundo"), (r"m s\. ?n\. ?m\.", "metros sobre el nivel del mar"), (r"utc ?[-−](?=\d)", "UTC menos "),
+    (r"(?<=la )ing\.", "ingeniera"), (r"(?<=[a-z] )(?-i:No)\. ?(?=\d)", "número "), (r"shparro\b", "Shaparro"), (r"jarvis\b", "Yarvis"))]
+
+LETRAS = dict(zip("bcdfghjklmnpqrstvwxyz", "be ce de efe ge hache jota ka ele eme ene pe cu erre ese te ve dobleú equis ye zeta".split()))
+
+
 def _como_se_dice(texto: str) -> str:
-    """Escribe importes, decimales y horas como se dicen en México: NeuTTS lee «$» como dólares y el punto como «coma»."""
+    """Escribe importes, decimales, horas y nombres como se dicen en México: NeuTTS lee «$» como dólares y el punto como «coma»."""
     def importe(m: re.Match) -> str:
         entero, centavos, detras = m[1], m[2], (m[3] or "").strip()
         moneda = "dólares" if m[0].startswith("US") or detras in ("USD", "dólares") else "pesos"
@@ -559,11 +578,17 @@ def _como_se_dice(texto: str) -> str:
         return f"{entero} punto " + (" ".join(cifras) if cifras[0] == "0" or len(cifras) > 3 else cifras)
 
     texto = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", texto)
+    texto = re.sub(r"\b1:(?=\d{3})", "1 a ", texto)  # una escala
+    texto = re.sub(r"\bM ?(?=\d+\.\d)", "magnitud ", texto)
+    texto = re.sub(r"(?<=\d) ?([GMT])B\b", lambda m: {"G": " gigas", "M": " megas", "T": " teras"}[m[1]], texto)
+    texto = re.sub(r"-(?=[a-z]*\d)(?=\d*[a-z])([a-z\d]{5,})\b", lambda m: " " + ", ".join(LETRAS.get(x, x) for x in m[1]), texto)  # el código de un equipo
     texto = re.sub(r"(?:US)?\$\s?(\d+)(?:\.(\d+))?(\s(?:MXN|USD|pesos|dólares|mil|millones|millón)\b)?", importe, texto)
     texto = re.sub(r"(\d+)\.(\d+)((?:\.\d+)*)", decimal, texto)
     texto = re.sub(r"\b([ap])\.\s?m\.(\s*$|\s+(?=[A-ZÁÉÍÓÚÑ¿¡]))?",
                    lambda m: {"a": "a eme", "p": "pe eme"}[m[1]] + ("" if m[2] is None else "." + m[2]), texto)
-    return texto.replace("SHParro", "Shaparro")
+    for escrito, dicho in SE_DICE:
+        texto = escrito.sub(dicho, texto)
+    return texto
 
 
 class Silencio(BaseModel):

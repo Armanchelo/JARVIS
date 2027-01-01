@@ -202,7 +202,7 @@ const metaVista = () => {
   if (modo === 'platica') {
     Object.assign(v, { inc: .12, gira: 0, vaiven: .5 });
     if (platica.hay()) return { ...v, ...(movil ? { x: 46, y: 84, escala: 19, alfa: .16 } : { x: W * .47 + 30, y: $('#platica header').offsetTop + $('#platica').offsetTop + 32, escala: 29, alfa: .2 }) };
-    return { ...v, x: movil ? W / 2 : W * .68, y: H * (movil ? .5 : .56), escala: Math.min(H * .19, W * .3), alfa: .9 };
+    return { ...v, x: movil ? W / 2 : W * .68, y: H * (movil ? .52 : .56), escala: Math.min(H * .19, W * (movil ? .36 : .3)), alfa: .9 };
   }
   if (modo === 'nada' || seccion()?.falla && !listo(seccion())) return { ...v, x: W * .865, y: H * .5, escala: W * .09, alfa: 0 };
   const dentro = pisado && pisado !== 'toda';
@@ -366,7 +366,7 @@ let platicando = false, propia = false;
 const platica = crearPlatica({
   pinta() { if (platicando) { document.body.classList.toggle('con-mensajes', platica.hay()); pintar(); } ajustarRenglones(); },
   cambio: () => pedir(seccion()), enReposo: () => false, llevar: () => platicando, varias: true, adjuntos: true, voz: true,
-  textos: { escribe: 'Pregúntele a JARVIS', archivo: '¿Qué quiere saber?', vaciaVoz: 'Escriba, o toque el micrófono, hable y tóquelo otra vez para enviar. Al cerrar solo queda un resumen breve, que puede borrar en JARVIS › Memoria.', vacia: 'Escriba para empezar. Al cerrar solo queda un resumen breve, que puede borrar en JARVIS › Memoria.', revisa: 'revise', terminar: 'Nueva plática' },
+  textos: { escribe: 'Pregúntele a JARVIS', archivo: '¿Qué quiere saber?', revisa: 'revise', terminar: 'Nueva plática' },
 });
 function ajustarRenglones() { platica.inp.style.height = 'auto'; platica.inp.style.height = `${Math.min(platica.inp.scrollHeight, 180)}px`; }
 /** `gira`: se sale porque se giró el círculo, y entonces él escribe la dirección. */
