@@ -48,7 +48,7 @@ Para agregar otro proyecto: copiar el bloque `/shparro/` del `Caddyfile` y `syst
 - **Casa:** áreas, muebles y aparatos son listas al inicio de `house.js`. El plano es de ejemplo hasta tener el real.
 - **Plática:** es la del panel (`panel/chat.js`) con otros textos. Vive en la página; al cerrarla con «Nueva plática» o salir queda el resumen.
 - **Decidido con el dueño sobre la plática:**
-  - Solo responde: nunca escribe ni habla primero. Habla de usted, con el tono del JARVIS de las películas.
+  - Solo responde: nunca escribe ni habla primero. Única excepción (2 ene 2027, aún sin construir): el saludo al llegar a casa, solo en la tablet (`docs/plan-network.md`, fase 4). Habla de usted, con el tono del JARVIS de las películas.
   - Solo afirma del dueño lo que está en el perfil o en los recuerdos, y todo lo que recuerda se puede ver, editar y borrar.
   - Guarda solo lo claro y ofrece deshacer; pregunta si es sensible, de terceros, ambiguo o si va a borrar; no guarda desahogos. «Recuerda que…» manda sobre la regla.
   - Las pláticas no se guardan completas, solo su resumen.
